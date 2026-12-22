@@ -13,7 +13,9 @@ from waggle.export import load
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
-SAVED = {"01_digits.py": "digits.wgl", "02_next_letter.py": "next_letter.wgl", "03_sine_gru.py": "sine_gru.wgl"}
+SAVED = {"01_digits.py": "digits.wgl", "02_next_letter.py": "next_letter.wgl", "03_sine_gru.py": "sine_gru.wgl",
+         "04_learning_on_device.py": "learner.wgl"}
+AGREE = {"04_learning_on_device.py": "the same learn memory as the Python twin"}
 
 
 class Examples(unittest.TestCase):
@@ -27,11 +29,11 @@ class Examples(unittest.TestCase):
         program = load(Path(folder.name) / SAVED[script])
         self.assertTrue(program.ops)
         if shutil.which("cc"):
-            self.assertIn("the same bytes as the Python interpreter", done.stdout)
+            self.assertIn(AGREE.get(script, "the same bytes as the Python interpreter"), done.stdout)
         return done.stdout
 
     def test_every_numbered_example_is_here(self) -> None:
-        self.assertEqual({p.name for p in EXAMPLES.glob("[0-9]*.py")} - {"04_learning.py"}, set(SAVED))
+        self.assertEqual({p.name for p in EXAMPLES.glob("[0-9]*.py")}, set(SAVED))
 
     def test_digits(self) -> None:
         self.assertIn("accuracy in whole numbers", self.run_quick("01_digits.py"))
@@ -44,6 +46,9 @@ class Examples(unittest.TestCase):
 
     def test_sine_gru(self) -> None:
         self.assertIn("mean squared error", self.run_quick("03_sine_gru.py"))
+
+    def test_learning_on_device(self) -> None:
+        self.assertIn("accuracy after learning", self.run_quick("04_learning_on_device.py"))
 
 
 if __name__ == "__main__":
