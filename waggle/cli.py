@@ -23,6 +23,7 @@ from waggle.export import FormatError, Reason, from_bytes, with_learned
 from waggle.export.checks import weight_values
 from waggle.export.graph import DType, Program, pack, unpack
 from waggle.export.learnblock import layout, read_rows
+from waggle.probe.cli import add_command as add_probe
 
 CLOCK_HZ = 48_000_000
 FLAG_NAMES = {1: "RELU", 2: "WIDE", 4: "CAUSAL"}
@@ -414,7 +415,7 @@ def _add_commands(commands: argparse._SubParsersAction) -> None:
     engine.add_argument("--both", action="store_true", help="run in both and compare the bytes")
     run.add_argument("--raw", action="store_true", help="print the stored whole numbers, not value = scale * number")
     report = command("report", cmd_report, "say whether the model fits a device and how long it takes")
-    report.add_argument("--device", default="ti84ce")
+    report.add_argument("--device", default="ti84ce", help="a known name or a device table (.toml) from waggle probe")
     packer = command("pack", cmd_pack, "write the model as a calculator AppVar")
     packer.add_argument("--name", required=True, help="name of the AppVar")
     packer.add_argument("-o", "--output", metavar="FILE.8xv")
@@ -425,6 +426,7 @@ def _add_commands(commands: argparse._SubParsersAction) -> None:
     learned.add_argument("block", metavar="BLOCK", help="the learn memory, as an AppVar (.8xv) or raw bytes")
     learned.add_argument("--log", metavar="EXAMPLES.npz", help="arrays 'inputs' and 'targets': replay and compare")
     learned.add_argument("--freeze", metavar="OUT.wgl", help="write the model with the learned weights")
+    add_probe(commands)
 
 
 def build_parser() -> argparse.ArgumentParser:

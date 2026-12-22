@@ -163,15 +163,15 @@ Result:         Refuted as meant; confirmed as worded, which is my error. The fr
 Surprise:       With the portable kernels a ternary multiply-add is slower than an int8 one (measured), though it needs no multiply. Believed, not measured: unpacking 2-bit weights costs more than the eZ80's multiply saves.
 Next:           Rerun after W-009's assembly kernels. Lesson for writing cards: name the axes of any front in the claim itself.
 
-### W-017  A probe run on a laptop predicts the laptop            status: proposed
+### W-017  A probe run on a laptop predicts the laptop            status: refuted
 Claim:          A device table made by `waggle probe` on the host (M3 Max, clock_gettime, 30 samples per operation) predicts the time of one run of each of examples 01 to 03's models within 25% of the time measured with the probe's own timer.
 Why it might be true: the cost model is linear in outputs, terms and calls, and the probe measures the same kernels.
 Prediction:     Claude p=0.40. Against it: caches, branch prediction and frequency scaling on a laptop make small operations noisy, and the timer resolution is near the cost of a small operation.
 Cheapest test:  `waggle probe make`, cc, run, `waggle probe read`, then time the three models with the same port. Minutes.
 Kill criterion: any of the three off by more than 25%.
-Result:
-Surprise:
-Next:
+Result:         Refuted (experiments/probe_host.py, stream H; M3 Max, clang 17, -O2, ticks in ns, load average 8 to 14 from other work on the machine). Predicted against measured, error in runs 1/2/3: digits 1,613 against 1,625 ns (-1/-2/+3%); next letter 9,293 against 7,250 ns (+28/+27/+51%); sine GRU 1,829 against 1,916 ns (-5/-5/+64%). 750 of 750 samples gave the twin's bytes in each of the 3 runs: the host port is bit-exact.
+Surprise:       Measured times are bimodal: over 30 launches next letter took either about 7,250 or about 10,000 ns, a ratio near 1.38, with nothing between. Believed, not measured: the M3 Max moves the process between performance and efficiency cores, so a table measured on one kind of core is used to predict runs on the other.
+Next:           W-020 tests the core explanation with the efficiency cores only (macOS runs background-priority work on them alone).
 
 ### W-018  A guard that looks a whole pass ahead                status: refuted
 Claim:          In example 04 with a kept set of 100 printed digits disjoint from the 100 used for rehearsal, a guard that saves the learn memory at the start of each pass and checks once at its end (3 decisions, not 45) accepts at least 2 of 3 passes, keeps held-out printed accuracy within 2 points of where it started, and ends within 5 points of unguarded learning on your hand.
@@ -193,6 +193,16 @@ Result:
 Surprise:
 Next:
 
+### W-020  The bimodal laptop times are two kinds of core       status: proposed
+Claim:          Run under `taskpolicy -c background` (efficiency cores only on Apple silicon), the probe, the table it gives and the three model timings of W-017 are steady (over 30 launches of next letter, slowest/fastest under 1.15) and all three predictions fall within 25%.
+Why it might be true: the two modes of W-017 differ by about 1.38, near the gap between the M3 Max's two kinds of core at the same work; on one kind of core the linear model has nothing to mix up.
+Prediction:     Claude p=0.45. Against it: efficiency cores share caches and still change frequency; the other work on the machine (load 8 to 14) still competes; and the +28% of next letter could be a model error (attention ops), not noise.
+Cheapest test:  experiments/probe_host.py with each binary run under taskpolicy -c background. Minutes.
+Kill criterion: slowest/fastest of 1.15 or more, or any prediction off by more than 25%.
+Result:
+Surprise:
+Next:
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
@@ -205,6 +215,7 @@ Next:
 | W-011 | 0.45 | refuted |
 | W-015 | 0.55 | confirmed |
 | W-016 | 0.15 | refuted |
+| W-017 | 0.40 | refuted |
 | W-018 | 0.25 | refuted |
 
 Five settled cards are too few to score. So far the confirmed ones had p ≥ 0.55 and the long shot failed, but its first half (big rates) came true: the next long shots should name their regime.

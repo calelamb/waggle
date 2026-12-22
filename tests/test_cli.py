@@ -194,8 +194,24 @@ class Module(unittest.TestCase):
         done = subprocess.run([sys.executable, "-m", "waggle", "--help"], cwd=ROOT, capture_output=True,
                               text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
-        for name in ("info", "check", "run", "report", "pack", "bench"):
+        for name in ("info", "check", "run", "report", "pack", "bench", "learned", "probe"):
             self.assertIn(name, done.stdout)
+
+
+class Probe(Command):
+    def test_probe_make_writes_a_project(self) -> None:
+        target = self.folder / "probe"
+        code, _, err = self.call("probe", "make", str(target), "--samples", "1")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((target / "probe_main.c").is_file())
+        self.assertTrue((target / "waggle_port.h").is_file())
+
+    def test_report_takes_a_device_table_by_path(self) -> None:
+        from waggle import device
+        table = device.DEVICES / "ti84ce.toml"
+        code, out, err = self.call("report", self.model, "--device", str(table))
+        self.assertEqual(code, 0, err)
+        self.assertIn("one run:", out)
 
 
 if __name__ == "__main__":
