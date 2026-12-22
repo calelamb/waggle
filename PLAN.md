@@ -53,3 +53,9 @@ What an engineer asks, and where Waggle answers:
 | H | the probe for any chip (section 16) | `waggle/probe/`, `tests/test_probe.py`, `docs/new-chip.md`; changes `waggle/device.py` (load by path, `file_bytes`); moves the shape sampler into `waggle/probe/shapes.py` and leaves `targets/ti84ce/shapes.py` as a re-export |
 
 No stream edits `waggle/cli.py`, `waggle/__init__.py`, `waggle/interp.py`, `tests/test_examples.py`, `README.md`, `DESIGN.md`, `LAB.md` or `PLAN.md`; integration wires the commands and exports and records the results.
+
+## Where 0.1 ended
+
+All streams (A to I) are merged; a review of everything after the first wave found one false proof (two packed views of the same bytes) and four smaller faults, all fixed with tests. Learning runs on the emulated eZ80 and gives the twin's bytes, but slowly (LAB.md, W-006 to W-008).
+
+Next, in order: 24-bit arithmetic for the proof and the learning step (W-023, then W-024); the per-operation overhead on the eZ80 (W-022); a guard with stated slack (W-019); a real microcontroller through `waggle probe`; a run on a physical calculator.
