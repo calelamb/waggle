@@ -113,6 +113,66 @@ Result:
 Surprise:
 Next:
 
+### W-012  Proving over every input is cheap at this size       status: proposed
+Claim:          Checking one property over all 65,536 inputs of a two-input int8 model (2 -> 16 -> 16 -> 3) by batched exact evaluation takes under 2 s on the M3 Max.
+Why it might be true: 65,536 rows times about 300 multiply-adds is 20 million integer operations; numpy does that in well under a second.
+Prediction:     Claude p=0.85. Against it: per-operation Python overhead in the batched evaluator, and int64 temporaries.
+Cheapest test:  `prove.prove(program, Box.all(program), Never(c))` on the thermostat of example 05, timed. Minutes.
+Kill criterion: over 2 s.
+Result:
+Surprise:
+Next:
+
+### W-013  Bounds prune most of the box                          status: proposed
+Claim:          On the thermostat of example 05, the search decides "never HEAT while the room is 20 or more steps too warm" (a box of 27,540 inputs) after running fewer than 10% of those inputs exactly (centres plus enumerated leaves).
+Why it might be true: far from the decision boundary the interval bounds of a 3-layer model are tight enough to settle whole sub-boxes.
+Prediction:     Claude p=0.50. Against it: interval bounds widen layer by layer (no correlations kept), and a box that touches the boundary must be split down to small pieces.
+Cheapest test:  example 05, counting verdict.points. Minutes.
+Kill criterion: 10% or more of the points run exactly.
+Result:
+Surprise:
+Next:
+
+### W-014  The digits model shrugs off one wrong pixel           status: proposed
+Claim:          For at least 90% of the 300 test digits, it is proved that no single flipped pixel changes the int8 digits model's answer (35 -> 24 -> 10, example 01 trained as int8).
+Why it might be true: training adds 3% pixel noise, about one flipped pixel per digit.
+Prediction:     Claude p=0.60. Against it: near-tied digits (3/8, 1/7) flip on one pixel, and an int8 model has coarse margins. The 2-pixel figure is reported beside it with no prediction.
+Cheapest test:  `waggle prove digits.wgl --around test.npy --flips 1`. Seconds.
+Kill criterion: below 90%.
+Result:
+Surprise:
+Next:
+
+### W-015  The budget search beats the hand-picked model         status: proposed
+Claim:          On digits, `fit.search` over 12 or more candidates with a time budget equal to example 01's model on the TI-84 CE finds a candidate at least 2 points more accurate (exact, on the twin) than example 01's int4 35 -> 24 -> 10 on the same test set.
+Why it might be true: example 01's shape was picked by hand, once; int8 weights cost less time per multiply-add on the eZ80 than int4, so the same time buys a wider int8 layer.
+Prediction:     Claude p=0.55. Against it: the hand model is already near this dataset's ceiling (0.903 in float).
+Cheapest test:  example 06. Minutes.
+Kill criterion: no candidate in budget is 2 points better.
+Result:
+Surprise:
+Next:
+
+### W-016  Long shot: fewer bits pay off when time is the limit  status: proposed
+Claim:          With a time budget and no file-size limit, an int4 or ternary candidate is on the Pareto front of the digits search on the TI-84 CE, with the cost table in force when the search runs.
+Why it might be true: fewer bits allow more weights per byte read, and with assembly kernels (W-009) the cost per multiply-add may no longer favour int8.
+Prediction:     Claude p=0.15. Against it: with the portable kernels an int4 multiply-add costs about 3 times an int8 one (ti84ce.toml), so int8 wins on time; fewer bits win on file size, which this budget doesn't limit.
+Cheapest test:  example 06 with --no-file-limit. Minutes.
+Kill criterion: only int8 candidates on the front.
+Result:
+Surprise:
+Next:
+
+### W-017  A probe run on a laptop predicts the laptop            status: proposed
+Claim:          A device table made by `waggle probe` on the host (M3 Max, clock_gettime, 30 samples per operation) predicts the time of one run of each of examples 01 to 03's models within 25% of the time measured with the probe's own timer.
+Why it might be true: the cost model is linear in outputs, terms and calls, and the probe measures the same kernels.
+Prediction:     Claude p=0.40. Against it: caches, branch prediction and frequency scaling on a laptop make small operations noisy, and the timer resolution is near the cost of a small operation.
+Cheapest test:  `waggle probe make`, cc, run, `waggle probe read`, then time the three models with the same port. Minutes.
+Kill criterion: any of the three off by more than 25%.
+Result:
+Surprise:
+Next:
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |

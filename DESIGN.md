@@ -302,3 +302,138 @@ uint8_t wgl_learn_guarded(wgl_model_t *m, const uint8_t *batch, uint16_t n,
 Order: score the kept examples; copy the learn memory to `spare`; for each batch example, write its input, `wgl_run`, `wgl_learn(target)`; score again; if the new score is lower, copy `spare` back and `*accepted = false`. A reason from any run or step stops it, puts the memory back and is returned. The activations are stale afterwards. The promise: **learning never lowers the score on the kept examples**, for any batch. The Python twin has `Interpreter.learn_guarded(batch_inputs, batch_targets, kept_inputs, kept_targets) -> bool`, with the same bytes.
 
 **Reading a block back.** `waggle learned MODEL.wgl BLOCK` (a `.8xv` AppVar or raw bytes) checks the block as `wgl_learn_resume` does, prints steps, skipped rows, the receipt and how far each layer moved from the file, verifies it against a log with `--log examples.npz` (arrays `inputs` and `targets`), and writes the learned model with `--freeze out.wgl`.
+
+## 14. Proofs about the shipped bytes
+
+An engineer can test a model on the inputs they thought of. Waggle also answers for the inputs they didn't: **what does this model do on every input in a set?** The answer is a proof, not a sample. It concerns the integer program itself, the bytes that run on the device, not the float model it came from. Float verifiers are unsound for quantized networks because they ignore the rounding the device does ([Henzinger, Lechner and Žikelić 2021](https://arxiv.org/abs/2012.08185)). Here the rounding is part of the semantics, and section 10 plus W-001 tie those semantics to the device byte for byte.
+
+```python
+from waggle import prove
+box = prove.Box.around(program, x, eps=2)            # every input within 2 stored steps of x, per number
+verdict = prove.prove(program, box, prove.Class(3))  # or prove.Never(c), prove.Range(lo, hi), prove.Where(fn)
+verdict.status            # "proved", "false" or "unknown" (the time or node budget ran out)
+verdict.counterexample    # for "false": the inputs (stored numbers) and what the model answered
+prove.check(program, box, prove.Class(3), verdict.certificate)   # re-checks the proof without the search
+```
+
+**Sets of inputs.** All sets use stored numbers.
+- `Box(lo, hi)`: per input tensor, the lowest and highest value of every number. A scalar spreads over the tensor.
+- `Box.around(program, x, eps)` clips to the dtype's limits. `Box.all(program)` covers every input the device can be given.
+- `Points(arrays)` is a finite list of inputs. `Points.flips(x, k, low, high)` is every input that differs from a two-valued input `x` in at most `k` places, for example pixels that are off (`low`) or on (`high`).
+
+**Properties.**
+- `Class(c)`: the answer is `c`. The answer is the first largest number of the class output: the ARGMAX's input if the program ends in ARGMAX, otherwise its output 0.
+- `Never(c)`: the answer is never `c`.
+- `Range(lo, hi, output=0)`: every number of an output lies in [lo, hi].
+- `Where(fn)`: `fn` gets the outputs of a batch and returns one bool per row. Bounds cannot decide it, so it is proved only by visiting every point.
+
+**State.** By default the state is fresh: zeros, as after `wgl_start`. With `state="any"`, every state number may take any value of its dtype. A proof covers one call. To prove a learned model, prove `with_learned(program, block)`.
+
+**Bounds.** `bounds(program, box)` gives, for every tensor, the lowest and highest whole number it can hold, operation by operation:
+- **Weighted sums** (LINEAR, the convolutions, EMBED_SUM): the lower bound takes each weight's sign into account.
+- **Requantizing:** it is monotone, because `mult` is 1 to 255.
+- **Products of two activations** (MUL, MATMUL, WSUM): use all four corner products.
+- **LUT and EMBED:** take the smallest and largest entry in the reachable rows.
+- **MAXPOOL** is monotone.
+- **SOFTMAX** is bounded by [0, 127] unless its inputs are exact.
+
+**An operation whose inputs are all exact numbers is computed exactly**, with the interpreter's own kernel. So on a one-point box the bounds equal the run, and that rule is what makes the search below complete. The bounds are sound: every run with an input in the box stays inside them. Tests check this against the interpreter on random programs.
+
+**The answer from bounds.** `Class(c)` holds on a box if:
+- `lo[c] > hi[j]` for every `j < c`, and
+- `lo[c] >= hi[j]` for every `j > c`, because a tie goes to the first index, as in the runtime.
+
+**The search** is depth-first and deterministic, lower half first. For each box:
+1. If the bounds prove the property, the box is a leaf.
+2. Run the box's centre exactly. If the property fails there, the answer is `"false"`, with that input.
+3. If the box has at most `enumerate_below` points (default 4,096), run them all in one batch. The first failure in row-major order is the counterexample; if none fails, the box is a leaf.
+4. Otherwise, split the input number with the widest range at its middle.
+
+On a finite box the search always ends, and it is complete: it gives `"proved"` or `"false"` unless the budget (`seconds`, `nodes`) runs out first. For `Points`, every point is run in batches.
+
+**Batched runs.** `evaluate(program, batch)` runs many inputs at once with the same integer arithmetic. Tests check it row by row against `Interpreter`.
+
+**Certificates.** A certificate records the split tree in preorder: `S input number cut` for each split, and `B` (bounds) or `E` (every point run) for each leaf. `check` replays it without the search and without the centres. It checks every leaf and that the splits cover the box. Someone who distrusts the search heuristics trusts only `bounds`, `evaluate` and a 60-line replay.
+
+**Command line.**
+
+    waggle prove MODEL.wgl --around X.npy (--eps N | --flips K [--low L --high H]) [--class C]
+    waggle prove MODEL.wgl --all (--never C | --range LO HI [--output I]) [--seconds S]
+
+- `--around` makes one proof per row of X. The default class is the model's own answer at that row.
+- The command prints how many rows were proved, refuted and left unknown, and the first counterexamples. `--save CX.npy` keeps the counterexamples.
+- Exit status: 0 if all were proved, 1 if any was refuted, 3 if any is unknown.
+
+**Not covered.** Sequences of calls, timing, and the float model. A proof assumes the runtime computes as the interpreter does. W-001 and the equivalence tests support that for accepted files; they don't prove it.
+
+**Prior work.** Bit-precise verification of quantized networks is a research field: SMT over bit vectors ([Giacobbe et al. 2020](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7480702/)), the PSPACE-hardness result above, and integer linear programming ([Huang et al. 2023](https://arxiv.org/abs/2312.12679)). What is believed new here is the combination:
+- The verified semantics are the runtime's own, checked against C on a 24-bit processor.
+- The verifier ships in the toolchain that makes the file.
+- It returns a certificate with a short checker.
+- The models are small enough for complete answers to be routine.
+
+## 15. Fit to a budget
+
+"Which model is best for my chip?" is usually answered by flashing, measuring and guessing again. Waggle answers it from data and a budget. Every number in the answer is exact accuracy from the twin, cycles measured on the device's processor, or bytes counted in the file.
+
+```python
+from waggle import fit
+result = fit.search(build, fit.grid(hidden=[(8,), (16,), (32,), (16, 16)], weights=["int8", "int4", "ternary"]),
+                    train=loader, test=(x, y), example=x[:1], device="ti84ce",
+                    budget=fit.Budget(ms=20, ram=4000, file=4096), epochs=6, fine=4, seed=0)
+print(result)                # every candidate: accuracy, ms, RAM, file bytes, and whether it fits or why not
+result.front                 # Pareto-best: no other candidate fits and is as accurate, as fast and as small
+result.best.program          # the most accurate candidate inside the budget (ties: faster, then smaller)
+```
+
+**Candidates.** `build(config)` returns a float `nn.Module`, and a config is a dict. `fit.grid(**lists)` makes every combination. The keys `weights` (default `"int8"`) and `keep` (layer names kept at int8) go to `quant.prepare`; the rest go to `build`. `fit.search` also takes a plain list of configs.
+
+**For each candidate:**
+1. **Cost first.** Build it, prepare it, calibrate on one batch, compile it and call `device.report`.
+   - Time, RAM and file size depend only on shapes and dtypes, not on the trained values, so a candidate over budget is dropped untrained, with the reason.
+   - If the untrained compile fails, train it anyway and judge it after training.
+2. **Train and measure.** Train in float (`epochs`), then `prepare`, fine-tune (`fine`), `calibrate` and `compile`.
+   - Accuracy is measured on `test` by running the compiled program on the integer twin, which is exactly what the device would answer.
+   - The float accuracy is reported beside it.
+3. **Learning memory.** With `learn=Learn(...)`, the candidate is compiled for on-device learning, and the learn memory counts against the RAM budget.
+
+**Determinism.** Each candidate is seeded from `(seed, config)`, so the table doesn't depend on the order of the candidates.
+
+**Result.**
+- One row per candidate: config, accuracy (twin), float accuracy, ms (device model, labelled measured or estimate), RAM, file bytes, fits or the reason it doesn't, and seconds spent.
+- `front` is the Pareto set over (accuracy up, ms down, file down) among candidates that fit. `best` is the most accurate of those.
+
+**Not in 0.1.** Early stopping of weak candidates (successive halving), a search over operations, and a search over learning rates.
+
+**Prior work.** Hardware-aware architecture search for microcontrollers is a field: MCUNet's TinyNAS with its co-designed engine ([Lin et al. 2020](https://arxiv.org/abs/2007.10319)), per-operation latency tables measured on the chip ([MicroNAS](https://arxiv.org/abs/2310.18384)), and mixed-precision search for MCUs. Waggle claims nothing new about the search. What it adds is the honesty of the table: no float stand-in for the device's accuracy, and no operation count standing in for its time.
+
+## 16. Any chip
+
+The cost model in section 8 comes from one emulated processor. `waggle probe` gives any chip with a C99 compiler the same model in one run. The same run also checks that the port gives the twin's bytes.
+
+    waggle probe make DIR [--samples 30] [--seed 0] [--repeat 5] [--ram 16384]
+    # build DIR with the chip's compiler and its port, run it, save what it prints to LOG
+    waggle probe read LOG --name mychip --ram BYTES --file BYTES [--title TEXT] [-o mychip.toml]
+    waggle report MODEL.wgl --device mychip.toml
+
+**What `make` writes:**
+- `DIR/runtime/`: the runtime's C sources, copied.
+- `DIR/probe_programs.c`: one-operation programs of random shapes, from the same sampler as `targets/ti84ce/measure.py`. Each comes with its input bytes and the CRC-32 of the output bytes the twin gives.
+- `DIR/probe_main.c`: runs each program `repeat` times from a fresh start, keeps the fewest ticks, and checks the CRC. All memory is static and sized to the largest sample; every sample fits in `--ram`.
+- `DIR/waggle_port.h`: what a port supplies, `WAGGLE_PORT_HZ` (ticks per second), `uint32_t waggle_port_ticks(void)` and `void waggle_port_line(const char *line)`.
+- `DIR/port_host.c`: a port for any POSIX computer (`clock_gettime`, nanoseconds).
+- `DIR/README.md`: the steps for a new chip.
+
+**The log.** The first line is `waggle-probe 1 hz=HZ samples=N`. Then comes one line per sample: `OP DTYPE outputs terms calls ticks ok` (ok is 1 if the CRC matched). Then `run-overhead TICKS`, then `end`.
+
+**`read`.**
+- For each operation and dtype it fits `cycles = a + b·outputs + c·terms + d·calls` with the same least-squares fit as `measure.py`. Ticks become cycles at HZ.
+- It writes a device table in the same schema as `ti84ce.toml`, with `file_bytes` as the generic name for the largest model file. `appvar_bytes` stays in `ti84ce.toml`, and `report` reads either.
+- **A log with a CRC mismatch gets no cost model.** The chip's runtime gives other bytes than the twin, which is a bug, so `read` names the first sample that differs and stops.
+
+`device.report`, `waggle report --device` and `fit.search(device=...)` take either a known name or a path to a `.toml` file.
+
+**Prior work.** Per-operation latency tables measured on the target are known ([MicroNAS](https://arxiv.org/abs/2310.18384), [ChamNet](https://arxiv.org/abs/1812.08934)). Waggle adds three things:
+- The same run checks that the port is bit-exact.
+- A port is two functions and a constant.
+- The output plugs straight into `report` and `fit`.

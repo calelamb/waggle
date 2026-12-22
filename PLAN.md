@@ -32,3 +32,24 @@ eZ80 assembly kernels (the C kernels come first, and they are the reference), mo
 - The C runtime stays C99, no heap, no floating point, no recursion, no globals that change. Strict flags: `-std=c99 -Wall -Wextra -Werror -pedantic`.
 - Never commit the CE toolchain, the emulator or any ROM.
 - Never touch a physical calculator from these streams: another session uses it.
+
+## Second wave: powers no other tiny-ML toolchain gives (DESIGN 14-16)
+
+What an engineer asks, and where Waggle answers:
+
+| Question | Answer |
+|---|---|
+| Will it fit, and how fast is it? | `waggle report`: cycles measured on the device's processor (section 8) |
+| Will the device give the answers my laptop gives? | Yes, byte for byte, proved at load time (section 10) |
+| What will it do on inputs I never tested? | `waggle prove`: a proof or a counterexample, with a certificate (section 14) |
+| What's the best model for my chip and budget? | `fit.search`: exact accuracy, measured time, counted bytes (section 15) |
+| My chip isn't listed. | `waggle probe`: port check and cost model in one run (section 16) |
+| It has to adapt in the field. | On-device learning with receipts and a guard (sections 11, 13) |
+
+| Stream | Builds | Owns (new files only, unless listed) |
+|---|---|---|
+| F | proofs (section 14) | `waggle/prove/`, `tests/test_prove*.py`, `examples/05_prove_a_thermostat.py`, `docs/proofs.md` |
+| G | the budget search (section 15) | `waggle/fit.py`, `tests/test_fit.py`, `examples/06_fit_to_a_budget.py`, `docs/fit.md` |
+| H | the probe for any chip (section 16) | `waggle/probe/`, `tests/test_probe.py`, `docs/new-chip.md`; changes `waggle/device.py` (load by path, `file_bytes`); moves the shape sampler into `waggle/probe/shapes.py` and leaves `targets/ti84ce/shapes.py` as a re-export |
+
+No stream edits `waggle/cli.py`, `waggle/__init__.py`, `waggle/interp.py`, `tests/test_examples.py`, `README.md`, `DESIGN.md`, `LAB.md` or `PLAN.md`; integration wires the commands and exports and records the results.
