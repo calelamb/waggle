@@ -160,7 +160,7 @@ Prediction:     Claude p=0.15. Against it: with the portable kernels an int4 mul
 Cheapest test:  example 06 with --no-file-limit. Minutes.
 Kill criterion: only int8 candidates on the front.
 Result:         Refuted as meant; confirmed as worded, which is my error. The front in DESIGN 15 has three axes (accuracy, ms, file), so int4 and ternary candidates are on it at seed 0 (6 of 10 front rows), but only because they are smaller files. On accuracy and time alone, no int4 or ternary candidate is undominated in any of seeds 0 to 7: at every width int8 was both faster and more accurate (for example 35 -> 16 -> 10: int8 0.913 in 20.78 ms, int4 0.853 in 39.75 ms, ternary 0.717 in 41.47 ms). Scored as refuted, because the question was whether fewer bits pay off when time is the limit.
-Surprise:       With the portable kernels a ternary multiply-add is slower than an int8 one, though it needs no multiply: unpacking 2-bit weights costs more than the eZ80's multiply saves.
+Surprise:       With the portable kernels a ternary multiply-add is slower than an int8 one (measured), though it needs no multiply. Believed, not measured: unpacking 2-bit weights costs more than the eZ80's multiply saves.
 Next:           Rerun after W-009's assembly kernels. Lesson for writing cards: name the axes of any front in the claim itself.
 
 ### W-017  A probe run on a laptop predicts the laptop            status: proposed
