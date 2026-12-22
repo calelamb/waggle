@@ -1,16 +1,54 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "waggle"
+name = "waggle-ml"
 version = "0.1.0"
 description = "Machine learning for very small computers, with an interface that feels like PyTorch"
 requires-python = ">=3.11"
 dependencies = ["numpy"]
+dynamic = ["readme"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Cale Lamb" }]
+keywords = ["machine-learning", "quantization", "tinyml", "embedded", "calculator", "ti-84", "ez80", "c99"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Embedded Systems",
+]
+
+[project.urls]
+Homepage = "https://github.com/calelamb/waggle"
+Source = "https://github.com/calelamb/waggle"
+Issues = "https://github.com/calelamb/waggle/issues"
+
+[project.scripts]
+waggle = "waggle.cli:main"
+
+[tool.setuptools.dynamic]
+readme = { file = ["README.md"], content-type = "text/markdown" }
+
+# waggle/runtime is a link to runtime/, so the C runtime is installed as waggle.runtime and
+# `waggle.runtime.host` can build it from an installed copy, an editable one or a checkout.
+[tool.setuptools]
+include-package-data = false
 
 [tool.setuptools.packages.find]
 include = ["waggle*"]
+namespaces = true
 
 [tool.setuptools.package-data]
 "waggle" = ["devices/*.toml"]
+"waggle.runtime" = ["*.c", "*.h", "ez80/*.s"]
