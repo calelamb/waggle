@@ -288,6 +288,8 @@ verdict = wg.learn.verify(program, block, inputs, targets)   # replays from lear
 verdict.same, verdict.steps, verdict.first_difference         # byte for byte, or where it parted
 ```
 
+`verdict.steps` is the number of examples replayed. A block holds only its last receipt, so `first_difference` runs the CRC back through the log: with as many examples as steps it names one changed target or one changed byte of the first record's input; if the log is longer and its start matches, it is `steps`; otherwise it is None (two changes, a shorter log or an altered block). `verify` replays the log as one sequence from a cleared state, so it is exact for models without state. A device that learns with the guard must log only the accepted batches, because a refusal restores the receipt.
+
 **Guarded learning.**
 
 ```c
@@ -299,7 +301,7 @@ uint8_t wgl_learn_guarded(wgl_model_t *m, const uint8_t *batch, uint16_t n,
                           const uint8_t *kept, uint16_t k, uint8_t *spare, bool *accepted);
 ```
 
-Order: score the kept examples; copy the learn memory to `spare`; for each batch example, write its input, `wgl_run`, `wgl_learn(target)`; score again; if the new score is lower, copy `spare` back and `*accepted = false`. A reason from any run or step stops it, puts the memory back and is returned. The activations are stale afterwards. The promise: **learning never lowers the score on the kept examples**, for any batch. The Python twin has `Interpreter.learn_guarded(batch_inputs, batch_targets, kept_inputs, kept_targets) -> bool`, with the same bytes.
+Order: score the kept examples; copy the learn memory to `spare`; for each batch example, write its input, `wgl_run`, `wgl_learn(target)`; score again; if the new score is lower, copy `spare` back and `*accepted = false`. A reason from any run or step stops it, puts the memory back and is returned. The activations are stale afterwards. The promise: **learning never lowers the score on the kept examples**, for any batch. The state and arena are cleared (as by `wgl_start`) before the first scoring, before the batch and before the second scoring, so the score depends only on the learn memory; the caller's state is gone afterwards. `k = 0` always accepts. Refusals, in this order: not opened or not started, `WGL_E_START`; more than one input, `WGL_E_IO`; learning not attached, or a NULL `spare`, `batch`, `kept` or `accepted`, `WGL_E_LEARN`. On any reason `*accepted` is false. (W-011: judged batch by batch, this guard refuses almost everything, because learning first costs the kept set and then wins it back. Judge whole passes; see W-018.) The Python twin has `Interpreter.learn_guarded(batch_inputs, batch_targets, kept_inputs, kept_targets) -> bool`, with the same bytes.
 
 **Reading a block back.** `waggle learned MODEL.wgl BLOCK` (a `.8xv` AppVar or raw bytes) checks the block as `wgl_learn_resume` does, prints steps, skipped rows, the receipt and how far each layer moved from the file, verifies it against a log with `--log examples.npz` (arrays `inputs` and `targets`), and writes the learned model with `--freeze out.wgl`.
 

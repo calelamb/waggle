@@ -103,15 +103,15 @@ Result:
 Surprise:
 Next:
 
-### W-011  Guarded learning keeps what it knew                  status: proposed
+### W-011  Guarded learning keeps what it knew                  status: refuted
 Claim:          In example 04 (both layers learning, lr 0.05, 3 passes over 200 digits of a new hand), guarded learning in batches of 20 with the 100 kept printed digits as the guard ends with printed accuracy (on 300 held-out printed digits) within 2 points of where it started, and with accuracy on the new hand within 5 points of unguarded learning with rehearsal (0.772 on seed 0).
 Why it might be true: the guard refuses exactly the batches that hurt the kept set, and the kept set stands for the printed font.
 Prediction:     Claude p=0.45. Against it: a guard on 100 examples overfits them; held-out printed digits can still drop, and refusing batches slows learning on the new hand.
 Cheapest test:  example 04 with the guard, two seeds. Minutes, once the guard exists.
 Kill criterion: held-out printed accuracy drops by more than 2 points, or the new hand ends more than 5 points below unguarded learning.
-Result:
-Surprise:
-Next:
+Result:         Refuted on both seeds (stream E, M3 Max, 2026-12-22). The guard refused 43 of 45 batches (seed 0) and 44 of 45 (seed 1). Your hand: 0.458 -> 0.436 guarded against 0.772 unguarded (seed 0); 0.420 -> 0.450 against 0.792 (seed 1), 34 points below the kill line. Held-out printed: 0.937 -> 0.860 guarded, 0.853 unguarded (seed 0); 0.943 -> 0.930 and 0.920 (seed 1). The kept set never got worse (0.910 and 0.940 throughout), as promised. Seed 1 changes the model, training data and hand (seeds 101, 201, 301, 401). Same bytes in C and Python over 5,000 random guarded calls.
+Surprise:       Two. (1) Unguarded learning first costs the kept set and then wins it back (seed 0, after each batch of pass 1: 91, 88, 87, 86, 84, 88, 92 ... 94%). A guard that judges every batch on its own refuses the dip and so never reaches the recovery: the guard is too short-sighted, not too strict. (2) The kept set is a poor stand-in for the printed font: example 04 rehearses on those same 100 digits, so unguarded learning ends at 0.990 on them while held-out printed digits fall to 0.853. Even the guarded run lost 7.7 points of held-out printed on seed 0 with the kept score flat. A guard that is also trained on is grading its own homework.
+Next:           The promise holds (it never lowers the kept score) but the policy it enables is useless as configured. Spawned W-018: judge once per pass, on a kept set that is not rehearsed.
 
 ### W-012  Proving over every input is cheap at this size       status: proposed
 Claim:          Checking one property over all 65,536 inputs of a two-input int8 model (2 -> 16 -> 16 -> 3) by batched exact evaluation takes under 2 s on the M3 Max.
@@ -173,6 +173,16 @@ Result:
 Surprise:
 Next:
 
+### W-018  A guard that looks a whole pass ahead                status: proposed
+Claim:          In example 04 with a kept set of 100 printed digits disjoint from the 100 used for rehearsal, a guard that saves the learn memory at the start of each pass and checks once at its end (3 decisions, not 45) accepts at least 2 of 3 passes, keeps held-out printed accuracy within 2 points of where it started, and ends within 5 points of unguarded learning on your hand.
+Why it might be true: W-011 showed the kept score dips and recovers within a pass, so a decision at the end of the pass sees the recovery; a kept set that is never trained on measures forgetting rather than memorisation.
+Prediction:     Claude p=0.25. Against it: held-out printed fell 7.7 points even when the rehearsed set held steady, so an unrehearsed guard may refuse every pass; and refusing a whole pass throws away a third of the learning.
+Cheapest test:  the C API already does it: call wgl_learn_guarded once per pass with the whole pass as the batch. Example 04 with a --guard-pass flag, two seeds. Minutes.
+Kill criterion: fewer than 2 of 3 passes accepted, or either accuracy outside its bound.
+Result:
+Surprise:
+Next:
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
@@ -182,5 +192,6 @@ Next:
 | W-003 | 0.90 | confirmed |
 | W-004 | 0.55 | confirmed |
 | W-005 | 0.10 | refuted |
+| W-011 | 0.45 | refuted |
 
 Five settled cards are too few to score. So far the confirmed ones had p ≥ 0.55 and the long shot failed, but its first half (big rates) came true: the next long shots should name their regime.
