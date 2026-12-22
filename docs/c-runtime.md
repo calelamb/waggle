@@ -53,6 +53,28 @@ Inputs and outputs are the stored numbers, not real values: `I8` one byte, `I16`
 | 9 | `WGL_E_IO` | an input or output of the model is not allowed |
 | 10 | `WGL_E_ID` | while running: a token is outside of its table |
 | 11 | `WGL_E_START` | run before open and start |
+| 12 | `WGL_E_RANGE` | a sum could leave 22 bits for some input, so a 24-bit and a 64-bit machine could disagree (DESIGN.md, section 10) |
+| 13 | `WGL_E_LEARN` | the learn records, the learn memory or the order of the learning calls is wrong |
+
+## Learning on the device
+
+A file compiled with `learn=Learn([...])` lets its last LINEAR layers learn (DESIGN.md, sections 11 and 13).
+
+```c
+uint32_t wgl_learn_memory(const wgl_model_t *m);           /* bytes of learn memory, 0 if nothing can learn */
+uint8_t  wgl_learn_start(wgl_model_t *m, uint8_t *mem);     /* copies the file's weights into mem */
+uint8_t  wgl_learn_resume(wgl_model_t *m, uint8_t *mem);    /* goes on with a saved learn memory, after checks */
+uint8_t  wgl_learn(wgl_model_t *m, uint8_t target);         /* one step towards class `target`, after wgl_run */
+uint8_t  wgl_learn_guarded(wgl_model_t *m, const uint8_t *batch, uint16_t n,
+                           const uint8_t *kept, uint16_t k, uint8_t *spare, bool *accepted);
+```
+
+The order is `wgl_open`, `wgl_start`, `wgl_learn_start` (or `wgl_learn_resume`), then any number of `wgl_run` followed by `wgl_learn`. From `wgl_learn_start` on, the model computes with the learned weights in `mem`. To keep what it learned, save `mem` (for example to an AppVar) and give it to `wgl_learn_resume` next time.
+
+- **The proof stays true.** A row whose new weights would let a sum leave 22 bits is not changed; the header counts such rows as skipped.
+- **The twin predicts it.** `waggle.interp.Interpreter` with `learn_start`, `run` and `learn` gives the same learn memory, byte for byte, after every step.
+- **Receipts.** The learn memory starts with `steps u32, skipped u32, receipt u32`. Every successful `wgl_learn` sets `receipt = CRC-32(receipt, the input of the first learning layer, target)`. `waggle learned MODEL.wgl BLOCK --log examples.npz` replays a log and says whether it is what the device learned from.
+- **The guard.** `wgl_learn_guarded` learns from `n` examples (each: the bytes of input 0, then one target byte) and keeps the result only if the model still gets at least as many of the `k` kept examples right. Otherwise `mem` is put back exactly as it was. `spare` is `wgl_learn_memory(m)` bytes of scratch. It clears state and arena. Measured so far it is strict to a fault: it refuses nearly every batch when learning costs anything on the kept set (LAB.md, W-011 and W-018).
 
 ## A complete program
 

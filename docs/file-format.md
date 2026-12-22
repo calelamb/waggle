@@ -12,6 +12,7 @@ The Python writer and reader are in `waggle/export/fileformat.py`, the checks in
 | Input tensor numbers, then output tensor numbers | 2 each |
 | Tensors | 20 each |
 | Operations | 24 each |
+| Learn records | 12 each, as many as header byte 30 says (0 for a file that doesn't learn) |
 | Weights | as the header says |
 
 The parts follow each other without gaps. The file is at most 16,777,215 bytes, because the eZ80 addresses 24 bits.
@@ -30,7 +31,23 @@ The parts follow each other without gaps. The file is at most 16,777,215 bytes, 
 | 24 | 4 | CRC-32 (as in zlib) of everything after the header |
 | 28 | 1 | number of inputs |
 | 29 | 1 | number of outputs |
-| 30 | 2 | 0 |
+| 30 | 1 | `n_learn`: how many learn records, 0 to 8 |
+| 31 | 1 | 0 |
+
+### A learn record
+
+A file compiled with `learn=` lets its last LINEAR operations learn on the device. One record per learning operation, in operation order:
+
+| Bytes | Field |
+|---|---|
+| 2 | the operation (a LINEAR) |
+| 2 | the exp table: a U8 `[256]` weights tensor for the last record, 0xFFFF for the others. `table[0]` must be more than 0 |
+| 1, 1 | `w_mult` 1 to 255, `w_shift` 1 to 15: the step size for the weights |
+| 1, 1 | `b_mult` 1 to 255, `b_shift` 1 to 15: the step size for the bias |
+| 1, 1 | `back_mult` 1 to 255, `back_shift` 1 to 22: how the gradient is handed to the record before; both 0 in the first record |
+| 2 | 0 |
+
+The rules a file with learn records must keep, and the learning step itself, are in [DESIGN.md](../DESIGN.md), section 11. A broken rule is reason 13, `WGL_E_LEARN`; a byte 30 that doesn't match where the weights start is reason 4.
 
 ### A tensor
 
@@ -128,5 +145,7 @@ A file is refused, with the reason number, before anything runs. The names and n
 - At most 65,535 numbers in one convolution window or average-pooling window.
 - An output may not overlap an input, with one exception: LUT (its first input), REQUANT, ADD, MUL and COPY may work in place (same offset, output not wider).
 - Inputs of the program are in the arena; outputs are in the arena or the state.
+- **No sum can leave 22 bits, for any input** (reason 12). From the weights in the file, every LINEAR, convolution and EMBED_SUM gets a bound of |bias| + 128 · Σ|weights| per output, and MATMUL and WSUM one of k · 128 · 128 with k at most 255. A file where a bound passes 4,194,303 is refused, so a 24-bit machine and a 64-bit one can never disagree (DESIGN.md, section 10).
+- Learn records, if any, keep the rules of DESIGN.md, section 11 (reason 13).
 
 An id outside of its table is found while running (reason 10).
