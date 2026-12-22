@@ -53,35 +53,35 @@ Result:         *measured here*: without masters, at lr 0.02-0.05 the gap to int
 Surprise:       the cliff is sharp and sits where a typical update is about half an int8 step: big rates round to whole steps and lose little, small rates round to zero. My 0.10 was right for the claim as written, but the shape says masterless learning is a question of rounding, not of memory.
 Next:           W-010: stochastic rounding from a seeded generator, the same in C and Python, without masters.
 
-### W-006  A learning step is cheap on the eZ80              status: proposed
+### W-006  A learning step is cheap on the eZ80              status: refuted
 Claim:          One `wgl_learn` for a 64→10 head costs less than 4 times one forward pass of that LINEAR on the emulated eZ80.
 Why it might be true: forward is out·n multiply-adds; the update is out·n multiply, shift, clamp and a shift for W, plus the bound check (out·n adds). Roughly 3×.
 Prediction:     Claude p=0.60.
 Cheapest test:  cycle counts from the emulator harness. Minutes, once stream B exists.
 Kill criterion: more than 4×.
-Result:
-Surprise:
-Next:
+Result:         Refuted, 42×. The last layer of example 04 learning alone: 10.04 M cycles (209 ms) a step, against 239 k (5.0 ms) for its forward pass. Both layers: 46.4 M cycles, 966 ms a step. The bytes matched the twin: 2,000 random programs × 10 steps and 500 guarded calls, 0 differences, and all 900 steps of example 04 (0.772 at the end, as on the laptop; 890 s on the emulated calculator). `experiments/ez80_learning_and_open.py`, `tests/test_ez80_learn.py`.
+Surprise:       About 16,000 cycles per weight, against the ~3× of a multiply-add (~130 cycles with the assembly) that the card assumed. Believed, from the source and the compiled code, not measured apart: every weight is worked out twice (once to check the bound, once to write it), each time with 32-bit multiplies and shifts that the 24-bit chip does in software.
+Next:           W-023.
 
-### W-007  The load-time proof is cheap enough to leave on     status: proposed
+### W-007  The load-time proof is cheap enough to leave on     status: refuted
 Claim:          Checking the section 10 bound for 100 KB of int8 weights in `wgl_open` takes under 1 s on the emulated eZ80 at 48 MHz.
 Why it might be true: one read, one absolute value and one 24-bit add per weight; ez80-clang -Oz should need about 30-60 cycles for that, so 3-6 M cycles, 0.06-0.12 s.
 Prediction:     Claude p=0.85 under 1 s; p=0.55 under 0.15 s.
 Cheapest test:  a LINEAR with 100 KB of weights through the stream B harness: cycles of wgl_open minus a model with the same CRC work and no weights. Minutes.
 Kill criterion: over 1 s.
-Result:
-Surprise:
-Next:
+Result:         Refuted, both predictions. 100 KB of int8 weights: the proof alone takes 258.8 M cycles, 5.4 s; all of `wgl_open` 11.2 s. 1 KB: 2.59 M cycles of proof, 123 ms for the whole open. Ternary is worse, 100 KB opens in 33 s. Run again for the 100 KB int8 file: the same cycles to the last one (537,316,650 for the open, 258,807,477 for the proof). The emulator is deterministic, so this shows the tooling repeats, not that other weights cost the same.
+Surprise:       About 2,500 cycles per int8 weight, against the card's 30 to 60: off by 40 to 80 times. The same 32-bit software arithmetic as in W-006 (believed). For a model of a few KB, as all the examples are, the open costs 0.1 to 1 s once at start; for a 100 KB model it is too slow to leave as it is.
+Next:           W-023.
 
-### W-008  The checksum, not the proof, is the slow part of opening a file     status: proposed
+### W-008  The checksum, not the proof, is the slow part of opening a file     status: confirmed
 Claim:          For the same 100 KB file, the CRC-32 in `wgl_open` costs more cycles than the sum bound.
 Why it might be true: the CRC works on 32-bit values, which the eZ80 handles in software (its registers are 24-bit), two table steps per byte.
 Prediction:     Claude p=0.70.
 Cheapest test:  the same run as W-007, with the CRC and the bound timed apart.
 Kill criterion: the bound costs more.
-Result:
-Surprise:
-Next:
+Result:         Confirmed as worded, for int8, barely: the CRC costs 1.08 to 1.18 times the proof from 1 KB to 100 KB (1 KB: 3.06 M against 2.59 M cycles; 50 KB: 139 M against 129 M). For packed weights the proof costs more: CRC/proof is 0.40 to 0.44 for int4 and 0.22 to 0.24 for ternary.
+Surprise:       Both are slow, about 2,700 cycles per byte for the CRC. The question the card asked ("which half to make faster") has the answer "both".
+Next:           W-023 for the proof; a CRC on 24-bit halves or a table of 16 is a separate card if W-023 works.
 
 ### W-009  Assembly dot products are an order of magnitude faster     status: refuted
 Claim:          eZ80 assembly for `wgl_dot_i8` needs at most 60 cycles per multiply-add on the emulated eZ80 (the portable C build measured about 650, stream B, 22 Dec), and gives the same bytes on every random program.
@@ -223,6 +223,26 @@ Result:         Refuted (example 06's search with the assembly cost table, seed 
 Surprise:       The multiply-adds are no longer the cost. In the fitted table a LINEAR costs about 100,000 cycles before it does anything (a = 99,923) and 6,893 per output; a multiply-add is about 120. For the width-8 model that is, by the table: fixed costs 56% of the 9.26 ms, per-output work 28%, multiply-adds 10%. Making the products 5 times faster moved the bottleneck to bookkeeping.
 Next:           Find where the 100,000 cycles per operation go (the per-step checks of wgl_step, reading tensor records from flash, 32-bit arithmetic) and the 6,900 per output (requant, the bias in 24 bits, pointer setup). A cycle profile of one LINEAR on the emulator answers it.
 
+### W-023  24-bit arithmetic makes the proof and the learning step cheap     status: proposed
+Claim:          Rewriting the per-weight work of the section 10 proof and of `wgl_learn` with 24-bit sums (which section 10 guarantees are enough) cuts both to under 300 cycles per int8 weight on the emulated eZ80, with every test still giving the same bytes.
+Why it might be true: W-006 and W-007 measured about 2,500 and 16,000 cycles per weight; the believed cause is 32-bit multiplies and shifts done in software. A 24-bit add is one instruction, and the assembly multiply-add already runs at about 130 cycles.
+Prediction:     Claude p=0.40. (Its cycle guesses on this chip have been too optimistic every time; see the scoreboard.)
+Cheapest test:  the proof loop first, as it is the smaller change: rewrite it, run `tests/test_ez80.py` and `experiments/ez80_learning_and_open.py`. An evening.
+Kill criterion: over 300 cycles per weight, or any byte different.
+Result:
+Surprise:
+Next:
+
+### W-024  Most of a learning step is spent on numbers that don't change      status: proposed
+Claim:          Skipping the rows whose gradient is 0 and the terms whose input is 0 makes a two-layer step of example 04 at least 5 times faster on the eZ80, with the same bytes.
+Why it might be true: the update of W[o][i] is g[o]·x[i] rounded, which is 0 when either is 0. The input is a 7×5 picture that is mostly 0, and a ReLU leaves many hidden numbers at 0.
+Prediction:     Claude p=0.15. The long shot: the output layer's gradient is rarely 0 for every class, and the bound check may still have to visit every weight.
+Cheapest test:  count the zero products in the 900 steps of example 04 on the laptop twin first (minutes); build the skip only if over 80% are 0.
+Kill criterion: under 80% zero products, or a speed-up under 5×.
+Result:
+Surprise:
+Next:
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
@@ -232,6 +252,9 @@ Next:           Find where the 100,000 cycles per operation go (the per-step che
 | W-003 | 0.90 | confirmed |
 | W-004 | 0.55 | confirmed |
 | W-005 | 0.10 | refuted |
+| W-006 | 0.60 | refuted (42x, not under 4x) |
+| W-007 | 0.85 | refuted (5.4 s, not under 1 s; the p=0.55 for under 0.15 s also refuted) |
+| W-008 | 0.70 | confirmed for int8 as worded (refuted for int4 and ternary) |
 | W-009 | 0.60 | refuted (5.2x, not 10x; int4 within 1.15x confirmed at p=0.40) |
 | W-011 | 0.45 | refuted |
 | W-012 | 0.85 | confirmed |
@@ -245,13 +268,13 @@ Next:           Find where the 100,000 cycles per operation go (the per-step che
 | W-021 | 0.50 | refuted |
 | W-022 | 0.20 | refuted |
 
-Seventeen cards are settled: 6 confirmed, 11 refuted. The probabilities add up to 8.6, so Claude expected about 9 to come true and 6 did. Brier score 0.145 (always saying 0.5 would score 0.25).
+Twenty cards are settled: 7 confirmed, 13 refuted. The probabilities add up to 10.75, so Claude expected about 11 to come true and 7 did. Brier score 0.182 (always saying 0.5 would score 0.25).
 
 | Claude's p | Cards | Came true |
 |---|---|---|
-| 0.70 to 0.90 | W-001, W-002, W-003, W-012 | 4 of 4 |
-| 0.50 to 0.60 | W-004, W-009, W-013, W-014, W-015, W-021 | 2 of 6 |
+| 0.70 to 0.90 | W-001, W-002, W-003, W-007, W-008, W-012 | 5 of 6 |
+| 0.50 to 0.60 | W-004, W-006, W-009, W-013, W-014, W-015, W-021 | 2 of 7 |
 | 0.40 to 0.45 | W-011, W-017, W-020 | 0 of 3 |
 | 0.10 to 0.25 | W-005, W-016, W-018, W-022 | 0 of 4 |
 
-The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 2 times in 13, at a mean prediction of 0.41. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 4), which says nothing about the low end yet.
+The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 3 times in 16, at a mean prediction of 0.47. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 4), which says nothing about the low end yet.
