@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 SAVED = {"01_digits.py": "digits.wgl", "02_next_letter.py": "next_letter.wgl", "03_sine_gru.py": "sine_gru.wgl",
          "04_learning_on_device.py": "learner.wgl",
+         "05_prove_a_thermostat.py": "thermostat.wgl",
          "06_fit_to_a_budget.py": "best.wgl"}
 AGREE = {"04_learning_on_device.py": "the same learn memory as the Python twin"}
 
@@ -53,6 +54,16 @@ class Examples(unittest.TestCase):
 
     def test_guarded_learning_on_device(self) -> None:
         self.assertIn("batches of 20 refused", self.run_quick("04_learning_on_device.py", "--guard"))
+
+    def test_prove_a_thermostat(self) -> None:
+        out = self.run_quick("05_prove_a_thermostat.py")
+        self.assertIn("never HEAT when e >= 20", out)
+        self.assertIn("replayed without the search: accepted", out)
+
+    def test_fit_to_a_budget(self) -> None:
+        out = self.run_quick("06_fit_to_a_budget.py")
+        self.assertIn("against the hand-picked model", out)
+        self.assertIn("held-out digits", out)
 
 
 if __name__ == "__main__":

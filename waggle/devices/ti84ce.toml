@@ -6,8 +6,8 @@ vram_bytes = 153600        # the screen's memory at 0xD40000, free only if the p
 appvar_bytes = 65505       # data of one AppVar
 archive_bytes = 3145728    # user archive flash
 run_overhead_cycles = 532   # wgl_run beside its operations
-code_bytes = 28022         # the runtime's code and constants
-program_bytes = 30828      # the harness program with the C library routines it pulls in
+code_bytes = 42575         # the runtime's code and constants
+program_bytes = 37108      # the harness program with the C library routines it pulls in
 
 [sources]
 clock_hz = "TI's published specification of the TI-84 Plus CE; boot.s sets the 48 MHz speed"
@@ -29,274 +29,274 @@ machine = "emulated revision M hardware, stub ROM, LCD memory traffic not modell
 [[op]]
 op = "LINEAR"
 dtype = "I8"
-a = 110877.5
-b = 6869.529
-c = 115.770
+a = 99923.2
+b = 6892.909
+c = 116.333
 d = 0.000
-mean_error = 0.0078
-max_error = 0.0619
+mean_error = 0.0083
+max_error = 0.0697
 samples = 60
 
 [[op]]
 op = "LINEAR"
 dtype = "I4"
-a = 115485.5
-b = 7218.843
-c = 143.305
+a = 108237.4
+b = 7243.924
+c = 143.676
 d = 0.000
-mean_error = 0.0090
-max_error = 0.0342
+mean_error = 0.0096
+max_error = 0.0393
 samples = 60
 
 [[op]]
 op = "LINEAR"
 dtype = "T2"
-a = 115732.3
-b = 7390.003
-c = 131.200
+a = 108640.7
+b = 7419.816
+c = 131.048
 d = 0.000
-mean_error = 0.0094
-max_error = 0.0771
+mean_error = 0.0102
+max_error = 0.0859
 samples = 60
 
 [[op]]
 op = "CONV2D"
 dtype = "I8"
-a = 131701.3
-b = 13232.040
-c = 115.563
-d = 5626.583
-mean_error = 0.0483
-max_error = 0.1563
+a = 121111.6
+b = 13350.302
+c = 114.990
+d = 5863.910
+mean_error = 0.0491
+max_error = 0.1575
 samples = 60
 
 [[op]]
 op = "CONV2D"
 dtype = "I4"
-a = 131249.2
-b = 14279.161
-c = 145.255
-d = 5722.196
-mean_error = 0.0545
-max_error = 0.2122
+a = 123918.3
+b = 14409.595
+c = 144.649
+d = 5958.605
+mean_error = 0.0553
+max_error = 0.2157
 samples = 60
 
 [[op]]
 op = "CONV2D"
 dtype = "T2"
-a = 125170.2
-b = 12886.246
-c = 133.282
-d = 6352.402
-mean_error = 0.0548
-max_error = 0.2705
+a = 117863.3
+b = 12985.733
+c = 133.284
+d = 6591.951
+mean_error = 0.0556
+max_error = 0.2764
 samples = 60
 
 [[op]]
 op = "DWCONV2D"
 dtype = "I8"
-a = 123937.6
-b = 12710.270
+a = 113062.1
+b = 12833.178
 c = 0.000
-d = 6949.167
-mean_error = 0.0429
-max_error = 0.1735
+d = 7139.537
+mean_error = 0.0438
+max_error = 0.1768
 samples = 60
 
 [[op]]
 op = "DWCONV2D"
 dtype = "I4"
-a = 133991.7
-b = 12817.533
-c = 93.496
-d = 7056.101
-mean_error = 0.0431
-max_error = 0.1807
+a = 127088.7
+b = 12925.554
+c = 93.504
+d = 7245.900
+mean_error = 0.0438
+max_error = 0.1835
 samples = 60
 
 [[op]]
 op = "DWCONV2D"
 dtype = "T2"
-a = 128139.9
-b = 13059.691
+a = 121232.0
+b = 13182.031
 c = 0.000
-d = 7528.905
-mean_error = 0.0498
-max_error = 0.1439
+d = 7716.807
+mean_error = 0.0506
+max_error = 0.1452
 samples = 60
 
 [[op]]
 op = "EMBED"
 dtype = "I8"
-a = 81609.6
-b = 5.111
-c = 3686.176
+a = 71219.2
+b = 5.553
+c = 3946.027
 d = 0.000
-mean_error = 0.0006
-max_error = 0.0020
+mean_error = 0.0050
+max_error = 0.1374
 samples = 60
 
 [[op]]
 op = "EMBED_SUM"
 dtype = "I8"
-a = 88684.1
-b = 2981.261
-c = 680.834
+a = 78175.7
+b = 3041.891
+c = 694.096
 d = 0.000
-mean_error = 0.0335
-max_error = 0.1769
+mean_error = 0.0395
+max_error = 0.2079
 samples = 60
 
 [[op]]
 op = "LUT"
 dtype = "I8"
-a = 80863.2
-b = 198.948
+a = 69748.3
+b = 198.883
 c = 0.000
 d = 0.000
-mean_error = 0.0004
-max_error = 0.0014
+mean_error = 0.0000
+max_error = 0.0001
 samples = 60
 
 [[op]]
 op = "ADD"
 dtype = "I8"
-a = 80467.0
-b = 3329.632
+a = 69423.9
+b = 3388.116
 c = 0.000
 d = 0.000
-mean_error = 0.0125
-max_error = 0.0450
+mean_error = 0.0129
+max_error = 0.0441
 samples = 60
 
 [[op]]
 op = "MUL"
 dtype = "I8"
-a = 80789.3
-b = 3247.428
+a = 69748.7
+b = 3270.301
 c = 0.000
 d = 0.000
-mean_error = 0.0165
-max_error = 0.0398
+mean_error = 0.0167
+max_error = 0.0393
 samples = 60
 
 [[op]]
 op = "CONCAT"
 dtype = "I8"
-a = 94670.9
-b = 3.065
-c = 2739.506
+a = 83101.5
+b = 2.735
+c = 2844.492
 d = 0.000
-mean_error = 0.1006
-max_error = 0.2496
+mean_error = 0.1079
+max_error = 0.2740
 samples = 60
 
 [[op]]
 op = "MAXPOOL2D"
 dtype = "I8"
-a = 63978.1
-b = 3851.485
-c = 1305.955
-d = 611.095
-mean_error = 0.0399
-max_error = 0.1865
+a = 52954.0
+b = 4113.572
+c = 1334.824
+d = 627.969
+mean_error = 0.0414
+max_error = 0.1856
 samples = 60
 
 [[op]]
 op = "AVGPOOL2D"
 dtype = "I8"
-a = 64474.7
-b = 6206.674
-c = 288.454
-d = 1248.058
-mean_error = 0.0397
-max_error = 0.1452
+a = 53551.6
+b = 6456.358
+c = 293.962
+d = 1246.775
+mean_error = 0.0419
+max_error = 0.1477
 samples = 60
 
 [[op]]
 op = "MATMUL"
 dtype = "I8"
-a = 84611.5
-b = 4627.849
-c = 124.156
+a = 73751.0
+b = 4702.531
+c = 124.384
 d = 0.000
-mean_error = 0.0301
-max_error = 0.0917
+mean_error = 0.0329
+max_error = 0.1029
 samples = 60
 
 [[op]]
 op = "SOFTMAX"
 dtype = "I8"
-a = 83751.6
-b = 8.005
-c = 7739.273
-d = 3565.788
-mean_error = 0.0005
-max_error = 0.0028
+a = 72700.3
+b = 7.488
+c = 8053.149
+d = 3746.600
+mean_error = 0.0006
+max_error = 0.0033
 samples = 60
 
 [[op]]
 op = "WSUM"
 dtype = "I8"
-a = 85461.9
-b = 5349.684
-c = 155.080
+a = 74536.7
+b = 5444.624
+c = 154.243
 d = 0.000
-mean_error = 0.0307
-max_error = 0.1344
+mean_error = 0.0333
+max_error = 0.1470
 samples = 60
 
 [[op]]
 op = "ARGMAX"
 dtype = "I8"
-a = 58427.4
+a = 47609.0
 b = 0.000
-c = 2942.765
+c = 3057.001
 d = 0.000
-mean_error = 0.0158
-max_error = 0.1220
+mean_error = 0.0170
+max_error = 0.1273
 samples = 60
 
 [[op]]
 op = "COPY"
 dtype = "I8"
-a = 57300.4
-b = 7.033
+a = 46274.2
+b = 7.000
 c = 0.000
 d = 0.000
-mean_error = 0.0006
-max_error = 0.0022
+mean_error = 0.0000
+max_error = 0.0001
 samples = 60
 
 [[op]]
 op = "REQUANT"
 dtype = "I8"
-a = 56866.6
-b = 1523.252
+a = 45947.5
+b = 1522.275
 c = 0.000
 d = 0.000
-mean_error = 0.0332
-max_error = 0.0876
+mean_error = 0.0342
+max_error = 0.0873
 samples = 60
 
 [[op]]
 op = "ARGMAX"
 dtype = "I16"
-a = 56775.0
+a = 46038.3
 b = 0.000
-c = 3750.715
+c = 3862.310
 d = 0.000
-mean_error = 0.0288
-max_error = 0.1568
+mean_error = 0.0304
+max_error = 0.1665
 samples = 60
 
 [[op]]
 op = "REQUANT"
 dtype = "I16"
-a = 56858.0
-b = 1451.161
+a = 45943.1
+b = 1449.402
 c = 0.000
 d = 0.000
-mean_error = 0.0305
-max_error = 0.1009
+mean_error = 0.0320
+max_error = 0.1001
 samples = 60

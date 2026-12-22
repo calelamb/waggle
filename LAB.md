@@ -83,15 +83,15 @@ Result:
 Surprise:
 Next:
 
-### W-009  Assembly dot products are an order of magnitude faster     status: proposed
+### W-009  Assembly dot products are an order of magnitude faster     status: refuted
 Claim:          eZ80 assembly for `wgl_dot_i8` needs at most 60 cycles per multiply-add on the emulated eZ80 (the portable C build measured about 650, stream B, 22 Dec), and gives the same bytes on every random program.
 Why it might be true: `mlt` multiplies 8 × 8 bits in hardware; a loop of two loads, a sign fix, a multiply and a 24-bit add is about 30-50 cycles. The C build calls a library routine for every product.
 Prediction:     Claude p=0.60 for ≤ 60 cycles; p=0.80 for at least 10× faster than C; p=0.40 that int4 gets within 1.5× of int8 (unpacking nibbles costs).
 Cheapest test:  the stream B harness with the assembly kernels linked in place of the C ones; single-LINEAR programs of several sizes. An afternoon.
 Kill criterion: less than 5× faster.
-Result:
-Surprise:
-Next:
+Result:         Mixed; the headline claim is refuted (stream D, emulated revision M, weights in flash, single-LINEAR programs, cycles per multiply-add from the difference between 1024x16 and 256x32). Cycles per multiply-add, C against assembly: int8 with activations of both signs 663 -> 128 (5.2x); int8 with activations >= 0, 663 -> 116 (5.7x); int4 1,905 -> 147 (13x); ternary 2,019 -> 136 (15x). At most 60 cycles: refuted (116 to 128). At least 10x for int8: refuted; met for int4 and ternary. int4 within 1.5x of int8: confirmed (1.15x). Kill criterion (under 5x): not met per multiply-add (5.2x), but a whole 1024x16 int8 LINEAR goes from 11.01M to 2.21M cycles, 4.98x: borderline, and recorded as such. Same bytes: 17,790 of 17,790 bounded random programs equal to Python; asm build against C build on 20,000 programs including unbounded ones, 0 differ; 1,000,000 direct kernel cases per group against a Python model. Runtime code 27,267 -> 28,022 bytes.
+Surprise:       `MLT` multiplies unsigned bytes, so a signed product needs branches: about 76 cycles when both numbers are positive and about 120 otherwise. Cost now depends on the signs of the data, which the cost model (linear in sizes) cannot see. And the slow part moved: depthwise 3x3 still costs about 3,600 cycles per multiply-add, spent in the C index arithmetic of `wgl_window_sum`, not in the products. Also found: the stream B harness read the timer while it counted, so a sample could be off by 65,536 cycles.
+Next:           The narrow formats are now nearly as cheap per multiply-add as int8, which reopens W-016 (rerun the search). The next big win is the convolution window code in ops.c.
 
 ### W-010  Long shot: masterless learning with seeded stochastic rounding     status: proposed
 Claim:          Without master weights, rounding each update up or down at random (xorshift seeded in the learn block, the same numbers in C and Python, so the twin stays exact) learns within 3 points of int16 masters at lr 0.005 with 10 passes, where deterministic rounding lost 12-16 points (W-005). Learn memory would drop from 3 to about 1 byte per weight.
@@ -113,35 +113,35 @@ Result:         Refuted on both seeds (stream E, M3 Max, 2026-12-22). The guard 
 Surprise:       Two. (1) Unguarded learning first costs the kept set and then wins it back (seed 0, after each batch of pass 1: 91, 88, 87, 86, 84, 88, 92 ... 94%). A guard that judges every batch on its own refuses the dip and so never reaches the recovery: the guard is too short-sighted, not too strict. (2) The kept set is a poor stand-in for the printed font: example 04 rehearses on those same 100 digits, so unguarded learning ends at 0.990 on them while held-out printed digits fall to 0.853. Even the guarded run lost 7.7 points of held-out printed on seed 0 with the kept score flat. A guard that is also trained on is grading its own homework.
 Next:           The promise holds (it never lowers the kept score) but the policy it enables is useless as configured. Spawned W-018: judge once per pass, on a kept set that is not rehearsed.
 
-### W-012  Proving over every input is cheap at this size       status: proposed
+### W-012  Proving over every input is cheap at this size       status: confirmed
 Claim:          Checking one property over all 65,536 inputs of a two-input int8 model (2 -> 16 -> 16 -> 3) by batched exact evaluation takes under 2 s on the M3 Max.
 Why it might be true: 65,536 rows times about 300 multiply-adds is 20 million integer operations; numpy does that in well under a second.
 Prediction:     Claude p=0.85. Against it: per-operation Python overhead in the batched evaluator, and int64 temporaries.
 Cheapest test:  `prove.prove(program, Box.all(program), Never(c))` on the thermostat of example 05, timed. Minutes.
 Kill criterion: over 2 s.
-Result:
-Surprise:
-Next:
+Result:         Confirmed (example 05, M3 Max, Python 3.12.5, NumPy 2.5.5). A property over every one of the thermostat's 65,536 inputs (Box.all) was proved in 0.030 s, 65,567 runs including centres. A plain batched evaluation of all 65,536 inputs takes 0.022 s. 60 times under the 2 s bound.
+Surprise:       Nothing; the margin was larger than expected. At this size exhaustive checking is cheaper than writing the test.
+Next:           The question moves to inputs too many to enumerate: W-013 and the digits model.
 
-### W-013  Bounds prune most of the box                          status: proposed
+### W-013  Bounds prune most of the box                          status: refuted
 Claim:          On the thermostat of example 05, the search decides "never HEAT while the room is 20 or more steps too warm" (a box of 27,540 inputs) after running fewer than 10% of those inputs exactly (centres plus enumerated leaves).
 Why it might be true: far from the decision boundary the interval bounds of a 3-layer model are tight enough to settle whole sub-boxes.
 Prediction:     Claude p=0.50. Against it: interval bounds widen layer by layer (no correlations kept), and a box that touches the boundary must be split down to small pieces.
 Cheapest test:  example 05, counting verdict.points. Minutes.
 Kill criterion: 10% or more of the points run exactly.
-Result:
-Surprise:
-Next:
+Result:         Refuted, and the result depends on the rule. The final example 05 proves "never HEAT when e >= 20" after running 6,918 of 27,540 inputs (25.1%, 9 nodes, 0.005 s). With enumerate_below=64 it runs 782 (2.8%, 83 nodes, 0.023 s), which would pass. Before the proof that counts, two rounds found counterexamples ((20, -48) and (20, -119)), which were added to training; the certificate replays without the search.
+Surprise:       Stream F's first, gentler thermostat rule gave a model the bounds proved alone, with 0 inputs run. The example's rule was then changed (look ahead e + r, with r clipped to ±30) so that the first model breaks the property, to show the repair loop. That choice was made after seeing a result, so this card is weak evidence either way: the share of inputs run swings from 0% to 25% with the rule and the leaf size. Read the default `enumerate_below=4096` as the knob that sets it.
+Next:           A fair test needs rules fixed before training: several rules, each predicted, with enumerate_below stated.
 
-### W-014  The digits model shrugs off one wrong pixel           status: proposed
+### W-014  The digits model shrugs off one wrong pixel           status: refuted
 Claim:          For at least 90% of the 300 test digits, it is proved that no single flipped pixel changes the int8 digits model's answer (35 -> 24 -> 10, example 01 trained as int8).
 Why it might be true: training adds 3% pixel noise, about one flipped pixel per digit.
 Prediction:     Claude p=0.60. Against it: near-tied digits (3/8, 1/7) flip on one pixel, and an int8 model has coarse margins. The 2-pixel figure is reported beside it with no prediction.
 Cheapest test:  `waggle prove digits.wgl --around test.npy --flips 1`. Seconds.
 Kill criterion: below 90%.
-Result:
-Surprise:
-Next:
+Result:         Refuted, far off (experiments/prove_digits_flips.py, M3 Max). Int8 digits model 35 -> 24 -> 10, test accuracy 0.903. Proved to keep its answer under any 1 flipped pixel: 88 of 300 test digits (29.3%), 87 of them answered correctly. Under any 2: 6 of 300 (2.0%). A brute force through the interpreter agrees: 88. Of all single-pixel flips, 12.5% change the answer.
+Surprise:       The model is 90% accurate and fragile: for 7 digits in 10 there is at least one pixel whose flip changes the answer, although training adds 3% pixel noise (about one flip per digit). Accuracy on noisy test digits does not say this; only checking every neighbour does. This is the kind of fact the prover exists to find.
+Next:           Train on the counterexamples (as example 05 does for the thermostat) and measure how far the share of 1-flip-safe digits rises, and what it costs in accuracy.
 
 ### W-015  The budget search beats the hand-picked model         status: confirmed
 Claim:          On digits, `fit.search` over 12 or more candidates with a time budget equal to example 01's model on the TI-84 CE finds a candidate at least 2 points more accurate (exact, on the twin) than example 01's int4 35 -> 24 -> 10 on the same test set.
@@ -222,12 +222,25 @@ Next:           For fast machines, time a loop of runs and divide, and warm up f
 | W-003 | 0.90 | confirmed |
 | W-004 | 0.55 | confirmed |
 | W-005 | 0.10 | refuted |
+| W-009 | 0.60 | refuted (5.2x, not 10x; int4 within 1.15x confirmed at p=0.40) |
 | W-011 | 0.45 | refuted |
+| W-012 | 0.85 | confirmed |
+| W-013 | 0.50 | refuted (rule-dependent) |
+| W-014 | 0.60 | refuted |
 | W-015 | 0.55 | confirmed |
 | W-016 | 0.15 | refuted |
 | W-017 | 0.40 | refuted |
+| W-018 | 0.25 | refuted |
 | W-020 | 0.45 | refuted |
 | W-021 | 0.50 | refuted |
-| W-018 | 0.25 | refuted |
 
-Five settled cards are too few to score. So far the confirmed ones had p ≥ 0.55 and the long shot failed, but its first half (big rates) came true: the next long shots should name their regime.
+Sixteen cards are settled: 6 confirmed, 10 refuted. The probabilities add up to 8.4, so Claude expected about 8 to come true and 6 did. Brier score 0.15 (always saying 0.5 would score 0.25).
+
+| Claude's p | Cards | Came true |
+|---|---|---|
+| 0.70 to 0.90 | W-001, W-002, W-003, W-012 | 4 of 4 |
+| 0.50 to 0.60 | W-004, W-009, W-013, W-014, W-015, W-021 | 2 of 6 |
+| 0.40 to 0.45 | W-011, W-017, W-020 | 0 of 3 |
+| 0.10 to 0.25 | W-005, W-016, W-018 | 0 of 3 |
+
+The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 2 times in 12, at a mean prediction of 0.43. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 3), which says nothing about the low end yet.

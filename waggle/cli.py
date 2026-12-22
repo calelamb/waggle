@@ -24,6 +24,7 @@ from waggle.export.checks import weight_values
 from waggle.export.graph import DType, Program, pack, unpack
 from waggle.export.learnblock import layout, read_rows
 from waggle.probe.cli import add_command as add_probe
+from waggle.prove.cli import add_command as add_prove
 
 CLOCK_HZ = 48_000_000
 FLAG_NAMES = {1: "RELU", 2: "WIDE", 4: "CAUSAL"}
@@ -426,6 +427,7 @@ def _add_commands(commands: argparse._SubParsersAction) -> None:
     learned.add_argument("block", metavar="BLOCK", help="the learn memory, as an AppVar (.8xv) or raw bytes")
     learned.add_argument("--log", metavar="EXAMPLES.npz", help="arrays 'inputs' and 'targets': replay and compare")
     learned.add_argument("--freeze", metavar="OUT.wgl", help="write the model with the learned weights")
+    add_prove(commands)
     add_probe(commands)
 
 

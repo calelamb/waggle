@@ -194,7 +194,7 @@ class Module(unittest.TestCase):
         done = subprocess.run([sys.executable, "-m", "waggle", "--help"], cwd=ROOT, capture_output=True,
                               text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
-        for name in ("info", "check", "run", "report", "pack", "bench", "learned", "probe"):
+        for name in ("info", "check", "run", "report", "pack", "bench", "learned", "probe", "prove"):
             self.assertIn(name, done.stdout)
 
 
