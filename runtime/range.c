@@ -2,22 +2,38 @@
  * waggle/export/checks.py does the same with the same numbers. */
 #include "wgl_internal.h"
 
-/* The sum of the sizes of the n numbers of one weight row. At most 65535 numbers of size 128. */
+/* |v| of a 4-bit code (two's complement, low nibble first in a byte) and of the two 2-bit codes of a nibble. */
+static const uint8_t wgl_i4_size[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1 };
+static const uint8_t wgl_t2_size[16] = { 0, 1, 2, 1, 1, 2, 3, 2, 2, 3, 4, 3, 1, 2, 3, 2 };
+
+/* The sum of the sizes of the n numbers of one weight row. n is at most WGL_MAX_TERMS, so the sum is at most
+ * 65535 * 128 = 8,388,480 and fits the 24 bits of wgl_count_t: no 32-bit arithmetic, which the eZ80 does in
+ * software (LAB.md, W-023). Padding codes after the n-th number are not counted, as in checks.py. */
 uint32_t wgl_row_size(const uint8_t *row, uint8_t dtype, uint32_t n)
 {
-    uint32_t total = 0, i;
-    for (i = 0; i < n; i++) {
-        int32_t v;
-        if (dtype == WGL_I4) {
-            uint8_t code = (uint8_t)((i & 1u) ? row[i >> 1] >> 4 : row[i >> 1] & 15u);
-            v = (int32_t)(code ^ 8u) - 8;
-        } else if (dtype == WGL_T2) {
-            uint8_t code = (uint8_t)((row[i >> 2] >> (2u * (i & 3u))) & 3u);
-            v = (int32_t)(code ^ 2u) - 2;
-        } else {
-            v = (int8_t)row[i];
+    wgl_count_t total = 0, i, whole, left;
+    if (n > WGL_MAX_TERMS)
+        return UINT32_MAX; /* never fits; the shape checks keep this from happening */
+    if (dtype == WGL_I4) {
+        whole = (wgl_count_t)n >> 1;
+        for (i = 0; i < whole; i++)
+            total += (wgl_count_t)wgl_i4_size[row[i] & 15u] + wgl_i4_size[row[i] >> 4];
+        if (n & 1u)
+            total += wgl_i4_size[row[whole] & 15u];
+    } else if (dtype == WGL_T2) {
+        whole = (wgl_count_t)n >> 2;
+        for (i = 0; i < whole; i++)
+            total += (wgl_count_t)wgl_t2_size[row[i] & 15u] + wgl_t2_size[row[i] >> 4];
+        left = (wgl_count_t)n & 3u;
+        if (left > 0)
+            total += left == 1 ? wgl_t2_size[row[whole] & 3u]
+                   : left == 2 ? wgl_t2_size[row[whole] & 15u]
+                               : (wgl_count_t)wgl_t2_size[row[whole] & 15u] + wgl_t2_size[(row[whole] >> 4) & 3u];
+    } else {
+        for (i = 0; i < (wgl_count_t)n; i++) {
+            int8_t v = (int8_t)row[i];
+            total += (wgl_count_t)(uint8_t)(v < 0 ? -v : v);
         }
-        total += (uint32_t)(v < 0 ? -v : v);
     }
     return total;
 }

@@ -139,6 +139,29 @@ class Bounds(unittest.TestCase):
                 machine.run(*inputs)
                 self.assertEqual(model.output(), machine.tensor_bytes(inside.outputs[0]))
 
+    def test_padding_of_packed_rows_is_not_counted(self) -> None:
+        """Rows of 1 to 9 packed numbers at the limit, their unused codes set to the largest code: C and Python
+        still accept the row, and refuse it with a bias one larger. The C reads packed rows a byte at a time."""
+        for dtype, top, code in ((I4, 8, 8), (T2, 2, 2)):
+            per = 2 if dtype == I4 else 4
+            for n in range(1, 10):
+                with self.subTest(f"{dtype.name} n={n}"):
+                    weights = np.full((2, n), -top)
+                    edge = SUM_LIMIT - 128 * top * n
+                    found = []
+                    for bias in (edge, edge + 1):
+                        xs = [(I8, (n,), None), (dtype, (2, n), weights), (I24, (2,), np.array([0, bias]))]
+                        prog = program(Op.LINEAR, xs, (2,))
+                        stride, at = -(-n // per), prog.tensors[1].offset
+                        data = bytearray(prog.weights)
+                        for r in range(2):
+                            for slot in range(n, stride * per):       # every code after the n-th
+                                byte, bits = at + r * stride + slot // per, (slot % per) * (8 // per)
+                                data[byte] |= code << bits
+                        found.append(encode(replace(prog, weights=bytes(data))))
+                    self.assertEqual((c_reason(found[0]), python_reason(found[0])), (0, 0))
+                    self.assertEqual((c_reason(found[1]), python_reason(found[1])), (Reason.RANGE, Reason.RANGE))
+
     def test_weights_outside_of_the_file_prove_nothing(self) -> None:
         for code, table in ((Op.LINEAR, (I8, (1, 3), None)), (Op.EMBED_SUM, (I8, (2, 3), None))):
             first = (I8, (3,), None) if code == Op.LINEAR else (U8, (3,), None)
