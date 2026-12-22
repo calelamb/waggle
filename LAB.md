@@ -303,6 +303,27 @@ Result:         Refuted. At rate 0.01 the guard refused 28 of 45 batches (accept
 Surprise:       At a rate that forgets little the guard protects nothing (the same 0.913 on print) and only costs the hand. At 0.05 it was worse than useless: the two batches it kept made the hand worse and the print fell 7.7 points while its own kept set never got worse, the overfitting W-011 found.
 Next:           The guard stays in the runtime, with its measured limits in the docs; protection comes from settings chosen on the twin (W-029). A guard whose kept set is never trained on, at rate 0.01, would be the fair test, if anyone needs a guard.
 
+### W-031  A setting chosen on one stream keeps its word on another      status: refuted
+Claim:          On 4 seeds, the setting `fit.learning` picks from 9 (rates 0.05, 0.02, 0.01 x mixes 1:2, 1:1, 2:1) on one stream of 200 digits of the new hand keeps its word on a second stream it never saw (the same hand, other samples and order): printed held-out within 3 points and the hand up 15 or more.
+Why it might be true: W-029 found the rate is the lever and the mix barely matters, so the choice depends on the model and the hand, not on which samples came in which order.
+Prediction:     Claude p=0.65. Against it: `best` maximises the gain under the bound, so it sits near the edge of the bound by design, and a second stream can push it over.
+Cheapest test:  `experiments/learning_transfer.py`, the twin. Minutes.
+Kill criterion: on any seed, the chosen setting on the second stream loses more than 3 points of print or gains under 15 on the hand.
+Result:         Refuted, 1 of 4 (`experiments/learning_transfer.py`). Printed on the first stream -> the second: seed 0 (rate 0.01, 1:1) -2.0 -> -3.7; seed 1 (0.05, 1:1) -2.0 -> -3.7; seed 2 (0.05, 2:1) -2.7 -> -6.7; seed 3 (0.02, 1:2) -1.7 -> +1.0. The hand held up on all four (+21.6 to +36.2).
+Surprise:       The gain on the hand transfers almost exactly (within 4 points); the forgetting doesn't. Picking the most gain under a bound picks a setting at the edge of the bound, and the noise of one stream is enough to push it over. Two of the misses are 0.7 points over, near the noise of 300 test digits; seed 2 is 3.7 over and is not noise. `fit.learning` as built promises more than it can keep.
+Next:           W-032: judge each setting on several streams made from the samples the engineer already has.
+
+### W-032  Judged on resampled streams, the choice keeps its word        status: refuted
+Claim:          If `fit.learning` judges each setting by the worst of 4 streams (the samples as given, and 3 resamples of them with replacement, in shuffled order), the setting it picks keeps its word on a second stream of new samples on at least 7 of 8 seeds (printed within 3 points, the hand up 15 or more).
+Why it might be true: the resamples show each setting's spread using only the samples the engineer has; a setting at the edge of the bound on one stream is over it on some resample and so isn't picked.
+Prediction:     Claude p=0.40. Against it: resamples of the same 200 samples share their samples, so they may spread less than truly new samples do; and the worst of 4 is itself noisy.
+Baseline, run alongside: one stream with half the bound (1.5 points), the boring fix. Claude p=0.35 that it meets the same bar.
+Cheapest test:  `experiments/learning_transfer.py` extended to 8 seeds, the three ways. A few minutes on the twin.
+Kill criterion: under 7 of 8.
+Result:         Refuted, 2 of 8; the half-bound baseline 3 of 8, one stream 3 of 8 (`experiments/learning_transfer.py`, 8 seeds, 5 minutes). Counting only the promise the tool makes, the print: worst of 4 chose a setting on 4 seeds and broke the bound on 1 (seed 7, -4.3 on the second stream); half bound chose on 5 and broke 1 (seed 1, -3.3); one stream chose on 7 and broke 3 (seeds 0, 1, 7: -3.7, -3.3, -4.3). The other misses were refusals (no setting qualified) or a hand gain of 11 to 13. On seed 3 no setting at any rate kept the print within 3 points.
+Surprise:       Seed 7 passed the worst of 4 streams and still lost 4.3 on a fifth: resamples of the same 200 samples spread less than new samples do. A bound of 3 points on 300 printed test digits is close to what one stream's luck moves. The tool can't make that promise; it can only measure it on the stand-in, more often refusing than wrongly promising when judged on several streams.
+Next:           `fit.learning` keeps `streams` (fewer broken promises, more refusals) and its docs say what was measured. A real fix needs the spread of new samples, which the engineer doesn't have; a larger stand-in, or the bound on a confidence interval, are the candidates. Not now.
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
@@ -335,14 +356,17 @@ Next:           The guard stays in the runtime, with its measured limits in the 
 | W-028 | 0.35 | refuted (the last layer alone forgets more) |
 | W-029 | 0.55 | confirmed (rate 0.01, reproduced on two more seeds) |
 | W-030 | 0.35 | refuted (17 of 45 accepted) |
+| W-031 | 0.65 | refuted (1 of 4) |
+| W-032 | 0.40 | refuted (2 of 8) |
+| W-032 baseline | 0.35 | refuted (3 of 8) |
 
-Twenty-eight cards are settled: 9 confirmed, 19 refuted. The probabilities add up to 14.05, so Claude expected about 14 to come true and 9 did. Brier score 0.181 (always saying 0.5 would score 0.25).
+Thirty-one predictions are settled: 9 confirmed, 22 refuted. The probabilities add up to 15.45, so Claude expected about 15 to come true and 9 did. Brier score 0.187 (always saying 0.5 would score 0.25).
 
 | Claude's p | Cards | Came true |
 |---|---|---|
 | 0.70 to 0.90 | W-001, W-002, W-003, W-007, W-008, W-012, W-027 | 5 of 7 |
-| 0.50 to 0.60 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025, W-029 | 4 of 9 |
-| 0.35 to 0.45 | W-011, W-017, W-020, W-023, W-028, W-030 | 0 of 6 |
+| 0.50 to 0.65 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025, W-029, W-031 | 4 of 10 |
+| 0.35 to 0.45 | W-011, W-017, W-020, W-023, W-028, W-030, W-032, W-032 baseline | 0 of 8 |
 | 0.10 to 0.25 | W-005, W-016, W-018, W-019, W-022, W-024 | 0 of 6 |
 
-The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 5 times in 24, at a mean prediction of 0.45. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 6), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.
+The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 5 times in 27, at a mean prediction of 0.45. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 6), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.

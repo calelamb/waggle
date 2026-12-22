@@ -380,3 +380,6 @@ def search(
     rows = tuple(_finish(task, candidate) for candidate in checked)
     title = next((c.cost.title for c in checked if c.cost), str(device))
     return Result(rows, pareto_front(rows), best_of(rows), budget, title)
+
+
+from waggle.fit_learning import LearnResult, LearnRow, learning, mix, resample  # noqa: E402  (fit.learning)

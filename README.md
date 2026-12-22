@@ -43,6 +43,7 @@ best.program.save_8xv("model.8xv", name="WGLMODEL")         # send it to the cal
 | What is the best model for my chip and budget? | `fit.search` | Within the hand-picked digits model's 14.5 ms, the search found one 3 points more accurate on the test digits (0.8 on 3,000 held-out ones) and 8% faster, in 4 s |
 | My chip isn't listed. | `waggle probe make`, then `waggle probe read` | A port is two functions and a constant. The same run checks every sample against the twin: 750 of 750 bit-exact on a laptop |
 | It has to keep learning in the field. | `wgl_learn` on the device, `Interpreter.learn` on the laptop | The same learn memory in C and Python after every step of 10,000 random programs × 20 steps. A calculator learns a new handwriting, 0.458 → 0.712, and keeps the printed digits it was trained on, 0.937 → 0.913 |
+| How should it learn so it doesn't forget? | `fit.learning` tries rates and rehearsal mixes on the twin, which learns the device's bytes | In example 04, rate 0.05 lost 5 to 8 points of the printed digits; 0.01, chosen this way, lost at most 2.3 on four seeds and still learned the new hand by 20 to 25 points. On a new stream the loss moved by up to 4 points, so it is a measurement, not a promise |
 
 ## What only Waggle does
 
@@ -57,7 +58,7 @@ The budget search is not new: [MCUNet](https://arxiv.org/abs/2007.10319) and oth
 
 ## What didn't work
 
-We write a prediction with a probability before each experiment ([LAB.md](LAB.md)). Of 28 settled, 19 failed. Some that matter if you use Waggle:
+We write a prediction with a probability before each experiment ([LAB.md](LAB.md)). Of 31 settled, 22 failed. Some that matter if you use Waggle:
 
 - **The learning guard doesn't earn its place.** `wgl_learn_guarded` keeps a batch only if kept examples don't get worse. At the first learning rate, 0.05, learning cost the printed font 7 to 10 points and the guard refused nearly everything; a slack didn't help, because the loss comes early and is later partly won back (W-011, W-018, W-019). What worked was choosing the rate on the laptop: at 0.01 the twin showed the hand still learned (+20 to +25 points) and the print stayed within 2.3 points on four seeds, and the device learns those same bytes (W-029). At that rate the guard protects nothing and costs 17 points on the hand (W-030).
 - **Accuracy hides fragility.** The 90%-accurate digits model keeps its answer under every single-pixel flip for only 29% of test digits (W-014). Prove before you trust.

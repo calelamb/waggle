@@ -441,3 +441,28 @@ The cost model in section 8 comes from one emulated processor. `waggle probe` gi
 - The same run checks that the port is bit-exact.
 - A port is two functions and a constant.
 - The output plugs straight into `report` and `fit`.
+
+## 17. Choosing how the device learns
+
+A device that learns in the field can forget what it shipped knowing, and nobody sees it happen. The guard in section 13 was meant to stop that, and measured it doesn't: it refuses most batches, and a slack doesn't help, because the loss comes early in a stream and is later partly won back (LAB.md, W-011, W-018, W-019, W-030).
+
+What does work is to choose the settings before shipping. The twin learns the same bytes as the device (section 13), so a stand-in for what the device will see can be learned on the laptop at each setting, and the result measured on held-out examples of both kinds:
+
+```python
+result = wg.fit.learning(small, example, layers=["0", "2"],
+                         new=my_samples, rehearse=kept, new_test=my_test, keep_test=old_test,
+                         rates=(0.05, 0.02, 0.01), mixes=((1, 2), (1, 1)), most_forgotten=0.03)
+print(result)                     # every setting: new and kept, before and after
+result.best.program               # the file to send, compiled with the chosen rate
+```
+
+`best` gains most on the new kind among the settings that lose at most `most_forgotten` of the kept kind. Each row holds the learn memory the device will hold after the same stream, byte for byte. That is exact for that stream. For the device's real stream it is a measurement on a stand-in, and measured, it doesn't carry over within a few points:
+
+- A setting chosen on one stream of 200 samples, then learned from 200 new samples of the same hand, broke a 3-point bound on the print on 3 of 4 seeds in one run (W-031; seed 2 went from 2.7 points lost to 6.7) and on 3 of the 7 seeds where it chose anything in another (W-032). The gain on the new kind carried over within 4 points.
+- `streams=4` judges each setting by the worst of the samples as given and 3 resamples of them. It broke the bound on 1 of 4 seeds where it chose, and refused on the other 4. Resamples share their samples, so they spread less than new samples do.
+
+So read `best` as the setting that was safest on what you showed it, and leave a margin: set `most_forgotten` a few points under what you can afford.
+
+In example 04, on the streams it was chosen on, the rate was the whole lever: 0.05 lost 5 to 8 points of the printed digits, 0.01 lost at most 2.3 on four seeds and still learned the new hand by 20 to 25 points. The share of rehearsed examples moved the result by under 2 points (W-029). Learning only the last layer forgot more, not less (W-028).
+
+**Prior work.** Choosing learning rates and replay ratios for continual learning on a validation stream is standard practice ([Mai et al., 2022](https://arxiv.org/abs/2101.10423) survey it). What is new here is that the choice is made on a twin that is bit-exact with the device's learning, so what was measured is what the device does on that stream, not an estimate of it.

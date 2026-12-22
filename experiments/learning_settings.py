@@ -5,29 +5,14 @@ twin, two seeds. A setting passes if printed held-out stays within 3 points and 
 """
 from __future__ import annotations
 
-import numpy as np
-
 from guard_per_pass import E
 from last_layer_only import small_model
 from waggle import data
+from waggle.fit import mix
 from waggle.export import Learn, compile
 
 SHARES = ((1, 2), (1, 1), (2, 1))    # printed digits per your digits
 RATES = (0.05, 0.02, 0.01)
-
-
-def mixed(mine: tuple, kept: tuple, printed: int, yours: int) -> tuple[np.ndarray, np.ndarray]:
-    """Your digits in order, with `printed` kept digits after every `yours` of them."""
-    xs, ys, k = [], [], 0
-    for i, (x, y) in enumerate(zip(*mine)):
-        xs.append(x)
-        ys.append(y)
-        if (i + 1) % yours == 0:
-            for _ in range(printed):
-                xs.append(kept[0][k % len(kept[1])])
-                ys.append(kept[1][k % len(kept[1])])
-                k += 1
-    return np.array(xs), np.array(ys)
 
 
 def run(name: str, seeds: tuple[int, ...]) -> dict:
@@ -40,7 +25,7 @@ def run(name: str, seeds: tuple[int, ...]) -> dict:
         program = compile(small, example, learn=Learn(["0", "2"], lr=rate))
         hand0, print0 = E.accuracy(program, None, *mine_test), E.accuracy(program, None, *printed)
         for share in SHARES:
-            block = E.learn_on_device(program, mixed(mine, kept, *share))[0]
+            block = E.learn_on_device(program, mix(mine, kept, *share))[0]
             hand, print_ = E.accuracy(program, block, *mine_test) - hand0, E.accuracy(program, block, *printed) - print0
             ok = print_ >= -0.03 and hand >= 0.15
             passed[(rate, share)] = ok

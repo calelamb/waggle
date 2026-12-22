@@ -97,7 +97,7 @@ Outputs are the stored whole numbers. Multiply by `program.tensors[program.outpu
 
 ## Learning on the device (`waggle.learn`, `waggle.export.Learn`)
 
-`compile_model(..., learn=Learn(["0", "2"], lr=0.05))` lets the named LINEAR layers (names as in `named_modules`) learn on the device. `with_learned(program, block)` from `waggle.export` gives a program with the learned weights frozen in. `waggle.learn.verify(program, block, inputs, targets)` replays a log and returns `Verdict(same, steps, first_difference)`; `waggle.learn.Log` collects one. DESIGN.md, sections 11 and 13.
+`compile_model(..., learn=Learn(["0", "2"], lr=0.01))` lets the named LINEAR layers (names as in `named_modules`) learn on the device. `with_learned(program, block)` from `waggle.export` gives a program with the learned weights frozen in. `waggle.learn.verify(program, block, inputs, targets)` replays a log and returns `Verdict(same, steps, first_difference)`; `waggle.learn.Log` collects one. DESIGN.md, sections 11 and 13.
 
 ## Will it fit? (`waggle.device`, also `wg.device`)
 
@@ -110,6 +110,8 @@ Outputs are the stored whole numbers. Multiply by `program.tensors[program.outpu
 ## The best model for a budget (`waggle.fit`, also `wg.fit`)
 
 `search(build, candidates, train=, test=, example=, epochs=, fine=, device="ti84ce", budget=Budget(ms=, ram=, file=), lr=1e-2, seed=0, learn=None, holdout=None)` returns a `Result` with `rows`, `front` and `best`; each row has its compiled `program`. `grid(**lists)` makes the candidates. See [fitting to a budget](fit.md).
+
+`learning(model, example, layers=, new=, rehearse=, new_test=, keep_test=, rates=(0.05, 0.02, 0.01), mixes=((1, 2), (1, 1)), passes=3, most_forgotten=0.03, argmax=False)` tries how the device should learn: every rate with every mix of rehearsed examples (`mix(new, rehearse, rehearsed, per_new)` builds the stream), on the twin. Each `LearnRow` gives accuracy on the new kind and the kept kind before and after, and the `program` and learn memory `block` the device will hold after the same stream, byte for byte. `best` gains most on the new kind among the rows that lose at most `most_forgotten` of the kept kind. `streams=k` judges each row by the worst of the samples and k - 1 resamples of them (`resample`, seeded by `seed`). The numbers are exact for the streams tried; on a new stream the forgetting moved by up to 4 points, so leave a margin (DESIGN.md, section 17; LAB.md, W-029, W-031, W-032).
 
 ## A new chip (`waggle.probe`)
 
