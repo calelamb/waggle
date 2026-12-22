@@ -204,6 +204,16 @@ class Predict(unittest.TestCase):
         one = search(rates=(0.05,), mixes=((1, 2),)).rows[0]
         self.assertAlmostEqual(self.result.rows[0].losses[0], one.losses[0])
 
+    def test_each_streams_gain_is_kept_the_given_one_first(self) -> None:
+        for r in self.result.rows:
+            self.assertEqual(len(r.gains), 4)
+            self.assertAlmostEqual(min(r.gains), r.new_after - r.new_before)
+            machine = interp.Interpreter(r.program)
+            machine.learn_resume(r.block)
+            x, y = shifted(200, 3)
+            given = np.mean([machine.run(row).argmax() == label for row, label in zip(x, y)])
+            self.assertAlmostEqual(r.gains[0], given - r.new_before)
+
     def test_worst_is_the_old_rule(self) -> None:
         for r in search(rates=(0.05,), mixes=((1, 2),)).rows:
             self.assertAlmostEqual(r.forgets, r.keep_before - r.keep_after)
@@ -251,12 +261,36 @@ class Schedules(unittest.TestCase):
         self.assertEqual(a.block, b.block)
 
 
+class LeastGained(unittest.TestCase):
+    def test_a_row_that_gains_too_little_is_not_kept(self) -> None:
+        loose = search(rates=(0.05, 0.002), mixes=((1, 2),))
+        gains = [r.new_after - r.new_before for r in loose.rows]
+        cut = (min(gains) + max(gains)) / 2
+        strict = search(rates=(0.05, 0.002), mixes=((1, 2),), least_gained=cut, most_forgotten=1.0)
+        for r, gain in zip(strict.rows, gains):
+            self.assertEqual(r.keeps, gain >= cut)
+        self.assertIn("gain", str(search(rates=(0.002,), mixes=((1, 2),), least_gained=0.99)))
+
+
+class GainAsGiven(unittest.TestCase):
+    def test_the_hand_is_judged_and_ranked_on_the_samples_as_given(self) -> None:
+        result = search(rates=(0.05, 0.01), mixes=((1, 2),), folds=3, bound="pooled", most_forgotten=1.0,
+                        least_gained=0.0)
+        for r in result.rows:
+            self.assertGreater(r.gains[0], min(r.gains) - 1e-12)
+        cut = sorted(r.gains[0] for r in result.rows)[1]
+        strict = search(rates=(0.05, 0.01), mixes=((1, 2),), folds=3, bound="pooled", most_forgotten=1.0,
+                        least_gained=cut)
+        self.assertEqual([r.keeps for r in strict.rows], [r.gains[0] >= cut for r in result.rows])
+        self.assertEqual(result.best.gains[0], max(r.gains[0] for r in result.rows))
+
+
 class Refusals(unittest.TestCase):
     def test_bad_arguments(self) -> None:
         model, example = small()
         for changes, words in [({"rates": ()}, "rate"), ({"rates": (0.0,)}, "rate"), ({"rates": ((),)}, "rate"), ({"rates": ((0.05, 0.0),)}, "rate"), ({"mixes": ()}, "mix"),
                                ({"mixes": ((-1, 2),)}, "mix"), ({"passes": 0}, "passes"),
-                               ({"layers": []}, "layer"), ({"streams": 0}, "streams"), ({"folds": -1}, "folds"), ({"bound": "best"}, "bound"),
+                               ({"layers": []}, "layer"), ({"streams": 0}, "streams"), ({"folds": -1}, "folds"), ({"bound": "best"}, "bound"), ({"least_gained": 1.5}, "least_gained"),
                                ({"passes": ()}, "passes"), ({"passes": (0, 2)}, "passes"), ({"new": (np.zeros((3, 35)), np.zeros(2))}, "new")]:
             with self.subTest(changes), self.assertRaisesRegex(ValueError, words):
                 search(**changes)
