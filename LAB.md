@@ -62,3 +62,23 @@ Kill criterion: more than 4×.
 Result:
 Surprise:
 Next:
+
+### W-007  The load-time proof is cheap enough to leave on     status: proposed
+Claim:          Checking the section 10 bound for 100 KB of int8 weights in `wgl_open` takes under 1 s on the emulated eZ80 at 48 MHz.
+Why it might be true: one read, one absolute value and one 24-bit add per weight; ez80-clang -Oz should need about 30-60 cycles for that, so 3-6 M cycles, 0.06-0.12 s.
+Prediction:     Claude p=0.85 under 1 s; p=0.55 under 0.15 s.
+Cheapest test:  a LINEAR with 100 KB of weights through the stream B harness: cycles of wgl_open minus a model with the same CRC work and no weights. Minutes.
+Kill criterion: over 1 s.
+Result:
+Surprise:
+Next:
+
+### W-008  The checksum, not the proof, is the slow part of opening a file     status: proposed
+Claim:          For the same 100 KB file, the CRC-32 in `wgl_open` costs more cycles than the sum bound.
+Why it might be true: the CRC works on 32-bit values, which the eZ80 handles in software (its registers are 24-bit), two table steps per byte.
+Prediction:     Claude p=0.70.
+Cheapest test:  the same run as W-007, with the CRC and the bound timed apart.
+Kill criterion: the bound costs more.
+Result:
+Surprise:
+Next:
