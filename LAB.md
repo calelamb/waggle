@@ -394,12 +394,32 @@ Result:         Confirmed (`experiments/fold_excess.py`, 160 rows, seeds 0 to 7)
 Surprise:       The two targets want different stand-ins. For the print, the folds are fair (W-035) and give the spread; for the hand, the samples as given are fair and the folds are not.
 Next:           Judge the print by the pooled 95% bound (a promise: forgetting is what the owner can't see) and the hand by its gain on the samples as given (an expectation: too little learning shows). Acceptance on fresh seeds: W-040.
 
-### W-040  It keeps its word or says no (acceptance, seeds 24 to 39)      status: proposed
+### W-040  It keeps its word or says no (acceptance, seeds 24 to 39)      status: refuted
 Claim:          On 16 seeds never used in design (24 to 39), `fit.learning` with 2,000 printed test digits, folds=3, bound="pooled", most_forgotten=0.03 and least_gained=0.15 judged on the samples as given, over rates 0.05 to 0.002, 3 or 5 passes and two mixes: picks on at least 6; of the picks, at most 1 loses more than 3 points of print on a second stream of new samples; and at most 1 gains on the hand more than 5 points below what it gained on the samples as given.
 Why it might be true: on seeds 0 to 7 the print bound held on 23 of 23 picks, and a fresh stream's hand was -0.7 points from the given one, sd 2.2, so 5 points is about 2 sd.
 Prediction:     Claude p=0.55. Against it: the pooled bound and this rule were shaped on 8 seeds; picking the most gain is a winner's curse on the hand too, which may push the fresh hand under by more than 5.
 Cheapest test:  `SEEDS=24-39 experiments/learning_transfer.py 2000 accept`. About 20 minutes.
 Kill criterion: fewer than 6 picks, or 2 or more misses of either kind.
+Result:         Refuted on the count of picks: 5 of 16, not 6 (`SEEDS=24-39 experiments/learning_transfer.py 2000 accept`, 56 to 68 s a model). Every promise held: of the 5 picks, the print missed on 0 (second stream -0.3 to -1.5) and the hand fell more than 5 points under its gain as given on 0 (+13.8, +28.0, +20.0, +18.0, +14.2 against +15.2, +28.0, +17.8, +16.8, +15.4 as given). 3 of the 5 reached 15 on the hand on the second stream.
+Surprise:       The tool now keeps its word or says no: the print promise has held on 28 of 28 picks over W-034 to W-040. But it says no on 11 of 16 fresh models, against 3 of 8 on the design seeds. The goal (15 points on the hand, at most 3 lost on the print, at 95%) is out of reach for most of these models by any learning setting tried.
+Next:           What to change is now the model or the learning rule, not the setting: W-041 and W-042. `fit.learning` is published as it is, with these numbers.
+
+### W-041  An anchor to the shipped weights widens what can be reached      status: proposed
+Claim:          If every 10 learning steps each learned master weight moves one step towards its value in the shipped file, `fit.learning` (as in W-040, with the anchor in the twin) picks on at least 10 of 16 fresh seeds while keeping both promises on all but 1 pick.
+Why it might be true: the anchor puts a ceiling on how far the weights can drift, which is what costs the print; the hand needs only a part of that drift. It is an integer cousin of L2-SP and EWC (reported elsewhere, floats), and on the device it costs one compare and add per weight every 10 steps, about 1% of a step (believed), reading the shipped weights from archive memory.
+Prediction:     Claude p=0.25.
+Cheapest test:  the anchor simulated on the learn memory in Python between steps (no C yet), on seeds 40 to 55. About an hour to write, 25 minutes to run. C and the twin only if it pays.
+Kill criterion: fewer than 10 picks, or 2 or more broken promises.
+Result:
+Surprise:
+Next:
+
+### W-042  A model trained for the variety it will meet needs less learning     status: proposed
+Claim:          Trained with each digit drawn by a random hand (strokes moved, thickened and thinned at random, not only shifted and noised), the shipped model is within 5 points of the current one on printed digits and already gets at least 15 points more of the new hand before any learning, on 6 of 8 seeds.
+Why it might be true: most of what the device learns is that the same digit can be drawn other ways, which can be taught before shipping, where it costs nothing on the device.
+Prediction:     Claude p=0.15 (a long shot: 35 by 7 pixels leaves little room for variety that isn't another digit).
+Cheapest test:  a training-data change and the before-learning accuracy, seeds 0 to 7. An hour.
+Kill criterion: the hand under +15 before learning on 3 or more seeds, or the print down more than 5 points.
 Result:
 Surprise:
 Next:
@@ -446,14 +466,15 @@ Next:
 | W-037 | 0.30 | refuted (the same 3 seeds short on the hand) |
 | W-038 | 0.50 | refuted (0 picks of 16: my error, the hand judged on folds) |
 | W-039 | 0.40 | confirmed (fresh hand -0.70, sd 2.20) |
+| W-040 | 0.55 | refuted (5 picks of 16; every promise held) |
 
-Thirty-eight predictions are settled: 11 confirmed, 27 refuted. The probabilities add up to 18.20, so Claude expected about 18 to come true and 11 did. Brier score 0.191 (always saying 0.5 would score 0.25).
+Thirty-nine predictions are settled: 11 confirmed, 28 refuted. The probabilities add up to 18.75, so Claude expected about 19 to come true and 11 did. Brier score 0.193 (always saying 0.5 would score 0.25).
 
 | Claude's p | Cards | Came true |
 |---|---|---|
 | 0.70 to 0.90 | W-001, W-002, W-003, W-007, W-008, W-012, W-027 | 5 of 7 |
-| 0.50 to 0.65 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025, W-029, W-031, W-035, W-038 | 4 of 12 |
+| 0.50 to 0.65 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025, W-029, W-031, W-035, W-038, W-040 | 4 of 13 |
 | 0.35 to 0.45 | W-011, W-017, W-020, W-023, W-028, W-030, W-032, W-032 baseline, W-034, W-039 | 2 of 10 |
 | 0.10 to 0.30 | W-005, W-016, W-018, W-019, W-022, W-024, W-033, W-036, W-037 | 0 of 9 |
 
-The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 7 times in 34, at a mean prediction of 0.44. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots (under 0.20) have not come true yet (0 of 6), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.
+The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 7 times in 35, at a mean prediction of 0.44. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots (under 0.20) have not come true yet (0 of 6), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.

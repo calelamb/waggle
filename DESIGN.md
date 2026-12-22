@@ -446,22 +446,26 @@ The cost model in section 8 comes from one emulated processor. `waggle probe` gi
 
 A device that learns in the field can forget what it shipped knowing, and nobody sees it happen. The guard in section 13 was meant to stop that, and measured it doesn't: it refuses most batches, and a slack doesn't help, because the loss comes early in a stream and is later partly won back (LAB.md, W-011, W-018, W-019, W-030).
 
-What does work is to choose the settings before shipping. The twin learns the same bytes as the device (section 13), so a stand-in for what the device will see can be learned on the laptop at each setting, and the result measured on held-out examples of both kinds:
+What does work is to choose the settings before shipping. The twin learns the same bytes as the device (section 13), so a stand-in for what the device will see can be learned on the laptop at each setting, and measured on held-out examples of both kinds. One stand-in stream is not enough: a setting chosen on it broke a 3-point bound on a new stream on 3 of 4 seeds (W-031). The call that keeps its word:
 
 ```python
 result = wg.fit.learning(small, example, layers=["0", "2"],
-                         new=my_samples, rehearse=kept, new_test=my_test, keep_test=old_test,
-                         rates=(0.05, 0.02, 0.01), mixes=((1, 2), (1, 1)), most_forgotten=0.03)
-print(result)                     # every setting: new and kept, before and after
-result.best.program               # the file to send, compiled with the chosen rate
+                         new=my_samples, rehearse=kept, new_test=my_test, keep_test=old_test,  # 2,000 or more
+                         rates=(0.05, 0.02, 0.01, 0.005, 0.002), mixes=((1, 2), (1, 1)), passes=(3, 5),
+                         folds=3, bound="pooled", most_forgotten=0.03, least_gained=0.15)
+print(result)                     # every setting: new and kept, on every stream
+result.best                       # None means no setting meets both: the tool says no
+result.best.programs              # the file to send (one per pass if a rate per pass was asked for)
 ```
 
-`best` gains most on the new kind among the settings that lose at most `most_forgotten` of the kept kind. Each row holds the learn memory the device will hold after the same stream, byte for byte. That is exact for that stream. For the device's real stream it is a measurement on a stand-in, and measured, it doesn't carry over within a few points:
+Each target is judged by the stand-in that measured fair for it:
 
-- A setting chosen on one stream of 200 samples, then learned from 200 new samples of the same hand, broke a 3-point bound on the print on 3 of 4 seeds in one run (W-031; seed 2 went from 2.7 points lost to 6.7) and on 3 of the 7 seeds where it chose anything in another (W-032). The gain on the new kind carried over within 4 points.
-- `streams=4` judges each setting by the worst of the samples as given and 3 resamples of them. It broke the bound on 1 of 4 seeds where it chose, and refused on the other 4. Resamples share their samples, so they spread less than new samples do.
+- **The kept kind is a promise.** Forgetting is what the owner can't see. Each setting also learns 3 folds of the samples (parts that share none, each repeated to full length). A fold forgets like a new stream does (+0.2 points on average, W-035), so the spread of fold losses around the samples' own loss, pooled over every setting, measures how far a new stream can land. A setting is kept if its loss on the samples plus 1.645 times that spread is within `most_forgotten`. With 2,000 kept test examples, not 300: the coarser ruler moved results by about 1.5 points (W-033).
+- **The new kind is an expectation.** Learning too little is visible. It is judged and ranked on the samples as given: a new stream gained 0.7 points less on average, sd 2.2 (W-039). Folds can't stand in here; learning from a third of the samples, they gain about 8 points less. `least_gained` makes the tool say no rather than pick a setting that learns too little.
 
-So read `best` as the setting that was safest on what you showed it, and leave a margin: set `most_forgotten` a few points under what you can afford.
+Measured on example 04, on 16 models never used in designing this (W-040): a setting was picked for 5, and on a new stream of new samples every one kept the print within 3 points (the worst lost 1.5) and gained on the hand between 1.4 points under and 2.2 over what the tool expected. Over all the runs of this design the print promise held on 28 of 28 picks. On the other 11 models no setting reached 15 points on the hand within the bound, at any rate from 0.05 to 0.002, 3 or 5 passes, any mix, or a rate halving each pass (W-036, W-037). For those, the setting is not the lever; the model or the learning rule is (LAB.md, W-041, W-042). A choice takes about a minute a model on a laptop.
+
+`rates` may also hold a tuple, a rate per pass: the device then keeps one file per rate and goes on with `wgl_learn_resume` between passes, which the twin learns exactly. It bought nothing in example 04 (W-037).
 
 In example 04, on the streams it was chosen on, the rate was the whole lever: 0.05 lost 5 to 8 points of the printed digits, 0.01 lost at most 2.3 on four seeds and still learned the new hand by 20 to 25 points. The share of rehearsed examples moved the result by under 2 points (W-029). Learning only the last layer forgot more, not less (W-028).
 

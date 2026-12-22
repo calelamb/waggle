@@ -60,6 +60,6 @@ All streams (A to I) are merged; a review of everything after the first wave fou
 
 Since then: 24-bit sums, skipping zero products and a CRC in bytes made learning 8.4 times faster and opening 9 times faster on the eZ80 (W-023 to W-025).
 
-Learning on the device: the learning rate, not a guard, is what keeps a model from forgetting (W-029). `fit.learning` picks it on the twin, but a setting picked on one stream did not keep a 3-point bound on a new stream (W-031, W-032). It is documented as a measurement, not a promise. Work on it is paused; W-033 is next when it resumes.
+Learning on the device: the learning rate, not a guard, is what keeps a model from forgetting (W-029). `fit.learning` now keeps its word or says no: on 16 fresh models it picked 5 settings and every one kept both targets on a new stream; for 11 it said no setting reaches them (W-031 to W-040). Next for learning: change the model or the rule, not the setting (W-041, W-042).
 
 Next, in order: assembly for the learning update (W-026); the rest of `wgl_open` for files that learn (now its largest part); the per-operation overhead on the eZ80 (W-022); a real microcontroller through `waggle probe`; a run on a physical calculator.
