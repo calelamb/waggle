@@ -83,8 +83,15 @@ All 750 samples gave the twin's bytes, in each of three runs.
 and about 10,000 ns in others. Operations take tens to thousands of nanoseconds, and the timer steps by about 42. Each
 operation's fit has a mean error on its own samples: 10% for the median operation, 33% to 35% for the worst one.
 
-So treat a table from a computer with caches and a changing clock as rough. A microcontroller with a cycle counter
-should do much better, as the emulated eZ80 does, but that is not measured here for any other chip.
+Two more runs (LAB.md, W-020 and W-021) explain most of it. Each timed run is microseconds long, so a launch
+measures whatever clock speed the processor happened to be at. With `--repeat 2000` the processor has time to speed
+up, and two of the three models became steady (within 2% and 7% over 30 launches) and twice as fast. But then a
+single small operation is shorter than one tick of the Mac's timer, so a quarter of the samples read 0 and the table
+came out far too cheap.
+
+So the probe is for chips with a fine timer and a fixed clock: a microcontroller with a cycle counter, as the
+emulated eZ80 is. On a computer with caches, a changing clock and a coarse timer, treat its table as rough. Timing a
+loop of runs and dividing would fix that; it is not built. No real microcontroller has been measured yet.
 
 ## If something goes wrong
 

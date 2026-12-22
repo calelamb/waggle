@@ -203,15 +203,15 @@ Result:         Refuted (experiments/probe_host.py --launcher "taskpolicy -c bac
 Surprise:       On the efficiency cores alone the spread got worse, not better, and it is still two clusters (digits: fastest 1,541, median 3,709 ns). So the kind of core is not the explanation. One timed run is 1 to 15 microseconds and the probe keeps the fewest ticks of 5, so a whole measurement lasts well under a millisecond. Believed, not measured: that is too short for the processor to leave a low clock, so each launch measures whatever clock it found.
 Next:           W-021: many more repeats, so the processor has time to reach its clock before the fewest ticks are kept.
 
-### W-021  A laptop needs a warm-up before it is measured        status: proposed
+### W-021  A laptop needs a warm-up before it is measured        status: refuted
 Claim:          With 2,000 repeats in place of 5 (the fewest ticks kept) and no launcher, over 30 launches of each model slowest/fastest is under 1.15 for all three, and all three predictions of a table probed the same way fall within 25%.
 Why it might be true: 2,000 runs of even the smallest model last several milliseconds, enough for the clock to rise, and the minimum then picks a run at full speed.
 Prediction:     Claude p=0.50. Against it: other work on the machine (load 5) can still slow a whole launch; the attention ops of next letter were 27% off even on its fast launches, which may be the cost model, not the clock.
 Cheapest test:  experiments/probe_host.py --repeat 2000 --launches 30. Minutes.
 Kill criterion: slowest/fastest of 1.15 or more for any model, or any prediction off by more than 25%.
-Result:
-Surprise:
-Next:
+Result:         Refuted (experiments/probe_host.py --repeat 2000 --launches 30; M3 Max, load average 4.4). Slowest/fastest over 30 launches: digits 2.17, next letter 1.02, sine GRU 1.07. Predictions: -75%, -28%, -76%. 750 of 750 samples bit-exact, but 186 of them measured 0 ticks.
+Surprise:       The warm-up half worked: two of three models became steady, and twice as fast as any launch with 5 repeats (next letter 3,500 against 7,250 ns), which supports the clock explanation of W-017 and W-020 (still believed, not measured directly). But warm, a single small operation takes less than one tick of the Mac's timer (about 42 ns), so a quarter of the samples read 0 and the fitted table is far too cheap. The probe's "fewest ticks of single runs" fits a microcontroller with a cycle counter; it does not fit a fast computer with a coarse clock.
+Next:           For fast machines, time a loop of runs and divide, and warm up first. docs/new-chip.md now says the probe is for chips with a fine timer. Not a priority: the targets are microcontrollers.
 
 ## Scoreboard
 
@@ -227,6 +227,7 @@ Next:
 | W-016 | 0.15 | refuted |
 | W-017 | 0.40 | refuted |
 | W-020 | 0.45 | refuted |
+| W-021 | 0.50 | refuted |
 | W-018 | 0.25 | refuted |
 
 Five settled cards are too few to score. So far the confirmed ones had p ≥ 0.55 and the long shot failed, but its first half (big rates) came true: the next long shots should name their regime.
