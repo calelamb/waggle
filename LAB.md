@@ -103,6 +103,16 @@ Result:
 Surprise:
 Next:
 
+### W-011  Guarded learning keeps what it knew                  status: proposed
+Claim:          In example 04 (both layers learning, lr 0.05, 3 passes over 200 digits of a new hand), guarded learning in batches of 20 with the 100 kept printed digits as the guard ends with printed accuracy (on 300 held-out printed digits) within 2 points of where it started, and with accuracy on the new hand within 5 points of unguarded learning with rehearsal (0.772 on seed 0).
+Why it might be true: the guard refuses exactly the batches that hurt the kept set, and the kept set stands for the printed font.
+Prediction:     Claude p=0.45. Against it: a guard on 100 examples overfits them; held-out printed digits can still drop, and refusing batches slows learning on the new hand.
+Cheapest test:  example 04 with the guard, two seeds. Minutes, once the guard exists.
+Kill criterion: held-out printed accuracy drops by more than 2 points, or the new hand ends more than 5 points below unguarded learning.
+Result:
+Surprise:
+Next:
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |

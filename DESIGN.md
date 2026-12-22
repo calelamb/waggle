@@ -13,6 +13,8 @@ This page is the contract between the parts. Whoever builds one part may rely on
 5. **Nothing hidden.** The runtime is C99 without heap, without floating point and without recursion. Weights stay in flash. The exporter plans the memory.
 6. **Small enough to read in an evening.**
 
+7. **Learning you can check.** Every learn memory carries a receipt of what it learned from, so a laptop can replay a log and verify a calculator's weights byte for byte; and guarded learning keeps a batch only if the device still gets its kept examples right (section 13).
+
 Honest limits: a number is called *measured* only if somebody ran it, and the page says on what. Everything else is an estimate and is called so. `docs/what-is-new.md` lists who did each idea before us.
 
 ## 2. Layout
@@ -270,3 +272,33 @@ With `s_x`, `s_w` the scales of a record's input and weights and `G` its gradien
 `targets/ti84ce/` holds the bare-metal harness (boot code, linker script, a `main` that runs a model placed in flash), the Python driver that builds it and runs it in `cemu-headless`, and a calculator program that runs a model from an AppVar. `waggle.export.ti.to_8xv` writes the AppVar (at most 65,505 bytes of data). The toolchain and emulator are not in the repo: `WAGGLE_CEDEV` and `WAGGLE_CEMU` point to them, and tests that need them are skipped without them.
 
 Porting to another machine needs: a C99 compiler, `<stdint.h>` with `int32_t`, and the memory `wgl_memory()` (+ `wgl_learn_memory()`) asks for. Define `WGL_SUM24` where `int24_t` exists. Nothing else.
+
+## 13. Learning you can check
+
+**Receipts.** The learn memory header has three numbers, not two: `steps u32, skipped u32, receipt u32` (12 bytes, then the records as in section 11). `wgl_learn_start` sets the receipt to 0. Every `wgl_learn` that returns `WGL_OK` sets
+
+    receipt = CRC-32( receipt as 4 bytes, low first  ||  the n bytes of the first record's input x  ||  target )
+
+(CRC-32 as in zlib, the same function that checks the file). `x` is what learning depends on: the frozen layers before it are fixed, so the receipt, the file and the rule determine every byte of the block. `wgl_learn_resume` takes the receipt as it is. In Python:
+
+```python
+twin.receipt                                         # the same number as the C block's
+log = wg.learn.Log()                                 # or keep the inputs and targets yourself
+verdict = wg.learn.verify(program, block, inputs, targets)   # replays from learn_start
+verdict.same, verdict.steps, verdict.first_difference         # byte for byte, or where it parted
+```
+
+**Guarded learning.**
+
+```c
+/* Learns from n examples, then keeps what it learned only if the model gets at least as many of the k kept
+ * examples right as before (prediction = the first largest logit of the last record). Otherwise the learn memory
+ * is put back exactly as it was: steps, skipped and receipt included. spare: wgl_learn_memory(m) bytes.
+ * An example is the bytes of input 0 followed by one target byte. Only for models with one input. */
+uint8_t wgl_learn_guarded(wgl_model_t *m, const uint8_t *batch, uint16_t n,
+                          const uint8_t *kept, uint16_t k, uint8_t *spare, bool *accepted);
+```
+
+Order: score the kept examples; copy the learn memory to `spare`; for each batch example, write its input, `wgl_run`, `wgl_learn(target)`; score again; if the new score is lower, copy `spare` back and `*accepted = false`. A reason from any run or step stops it, puts the memory back and is returned. The activations are stale afterwards. The promise: **learning never lowers the score on the kept examples**, for any batch. The Python twin has `Interpreter.learn_guarded(batch_inputs, batch_targets, kept_inputs, kept_targets) -> bool`, with the same bytes.
+
+**Reading a block back.** `waggle learned MODEL.wgl BLOCK` (a `.8xv` AppVar or raw bytes) checks the block as `wgl_learn_resume` does, prints steps, skipped rows, the receipt and how far each layer moved from the file, verifies it against a log with `--log examples.npz` (arrays `inputs` and `targets`), and writes the learned model with `--freeze out.wgl`.
