@@ -49,9 +49,20 @@ static void put(const void *p, uint32_t n)
 static void put8(uint8_t v) { put(&v, 1); }
 static void put32(uint32_t v) { put(&v, 4); }
 
-static uint32_t since(uint32_t start)
+/* The timer is stopped before it is read: while it counts, a carry can land between the four byte reads and give
+   a value that is off by 256 or 65,536. So one measurement is restart(), the work, elapsed(). */
+static void restart(void)
 {
-    uint32_t took = TIMER - start;
+    CONTROL = 0;
+    TIMER = 0;
+    CONTROL = 1 | 1 << 9;                            /* on, processor clock, counting up */
+}
+
+static uint32_t elapsed(void)
+{
+    uint32_t took;
+    CONTROL = 0;
+    took = TIMER;
     return took > overhead ? took - overhead : 0;
 }
 
@@ -96,9 +107,11 @@ static void call_by_steps(const job_t *job, const uint8_t *inputs)
     put32(0);
     put("\0\0", 2);
     for (i = 0; i < model.n_ops; i++) {
-        uint32_t start = TIMER, took;
-        bool more = wgl_step(&model);
-        took = since(start);
+        uint32_t took;
+        bool more;
+        restart();
+        more = wgl_step(&model);
+        took = elapsed();
         total += took;
         if (!more && wgl_error(&model) != WGL_OK)
             break;
@@ -122,11 +135,10 @@ static void call_whole(const job_t *job, const uint8_t *inputs)
     uint16_t r;
     uint8_t error = WGL_OK;
     for (r = 0; r < job->repeat && error == WGL_OK; r++) {
-        uint32_t start;
         load_inputs(inputs);
-        start = TIMER;
+        restart();
         error = wgl_run(&model);
-        total += since(start);
+        total += elapsed();
     }
     put8(error);
     put32(total);
@@ -182,12 +194,10 @@ int main(void)
 {
     const uint8_t *p = JOBS + 2;
     uint16_t i, count = wgl_rd16(JOBS);
-    uint32_t start, mark = DONE;
-    CONTROL = 0;
-    TIMER = 0;
-    CONTROL = 1 | 1 << 9;                            /* on, processor clock, counting up */
-    start = TIMER;
-    overhead = TIMER - start;
+    uint32_t mark = DONE;
+    overhead = 0;
+    restart();
+    overhead = elapsed();                            /* what an empty measurement costs */
     for (i = 0; i < count; i++) {
         job_t job;
         p = read_job(p, &job);

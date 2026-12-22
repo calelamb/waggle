@@ -82,10 +82,11 @@ def overhead_of_a_run(built) -> int:
 
     program, inputs = chain()
     data = program.to_bytes()
-    jobs = [ti84ce.Job(data, (inputs,), ti84ce.PROFILE),
-            ti84ce.Job(data, (inputs,), 0, 1)]
-    answers, _ = ti84ce.execute(built, jobs)
-    return max(0, answers[1].calls[0].cycles - answers[0].calls[0].cycles)
+    # One emulator run each, so that the model lies at the same flash address both times: what a read from flash
+    # costs depends on where it is, by more than the number looked for.
+    steps, whole = (ti84ce.execute(built, [ti84ce.Job(data, (inputs,), flags)])[0][0].calls[0].cycles
+                    for flags in (ti84ce.PROFILE, 0))
+    return max(0, whole - steps)
 
 
 def header(built, info: dict, run_overhead: int) -> str:
