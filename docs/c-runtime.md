@@ -29,7 +29,7 @@ uint8_t     wgl_error(const wgl_model_t *m);
 
 | Call | Does |
 |---|---|
-| `wgl_open` | Checks the whole file and proves its sums stay within 22 bits. Returns 0 or a `WGL_E_` reason. The file is not copied: it must stay where it is, for example in flash. On the eZ80 it costs about 0.11 s per KB of int8 weights, measured (LAB.md, W-007), so open once at start. |
+| `wgl_open` | Checks the whole file and proves its sums stay within 22 bits. Returns 0 or a `WGL_E_` reason. The file is not copied: it must stay where it is, for example in flash. On the eZ80 it costs about 13 ms per KB of int8 weights and 25 ms per KB of int4 or ternary, measured (LAB.md, W-023, W-025), so open once at start. |
 | `wgl_memory` | Bytes of working memory (arena plus state) you have to provide. No alignment is needed. |
 | `wgl_start` | Takes the memory and clears it. Call it again to reset a recurrent model. |
 | `wgl_input`, `wgl_output` | Where input or output `i` lies, `NULL` if there is none. |

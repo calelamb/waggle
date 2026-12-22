@@ -58,4 +58,6 @@ No stream edits `waggle/cli.py`, `waggle/__init__.py`, `waggle/interp.py`, `test
 
 All streams (A to I) are merged; a review of everything after the first wave found one false proof (two packed views of the same bytes) and four smaller faults, all fixed with tests. Learning runs on the emulated eZ80 and gives the twin's bytes, but slowly (LAB.md, W-006 to W-008).
 
-Next, in order: 24-bit arithmetic for the proof and the learning step (W-023, then W-024); the per-operation overhead on the eZ80 (W-022); a guard with stated slack (W-019); a real microcontroller through `waggle probe`; a run on a physical calculator.
+Since then: 24-bit sums, skipping zero products and a CRC in bytes made learning 8.4 times faster and opening 9 times faster on the eZ80 (W-023 to W-025).
+
+Next, in order: assembly for the learning update (W-026); the rest of `wgl_open` for files that learn (now its largest part); the per-operation overhead on the eZ80 (W-022); a guard with stated slack (W-019); a real microcontroller through `waggle probe`; a run on a physical calculator.

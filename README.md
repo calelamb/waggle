@@ -57,12 +57,12 @@ The budget search is not new: [MCUNet](https://arxiv.org/abs/2007.10319) and oth
 
 ## What didn't work
 
-We write a prediction with a probability before each experiment ([LAB.md](LAB.md)). Of 20 settled, 13 failed. Some that matter if you use Waggle:
+We write a prediction with a probability before each experiment ([LAB.md](LAB.md)). Of 23 settled, 15 failed. Some that matter if you use Waggle:
 
 - **The learning guard is honest, and as built it learns almost nothing.** `wgl_learn_guarded` keeps a batch only if kept examples don't get worse. Learning a new handwriting costs the printed font 7 to 10 points, so the guard refuses nearly everything (W-011, W-018). A guard with a stated slack is next (W-019).
 - **Accuracy hides fragility.** The 90%-accurate digits model keeps its answer under every single-pixel flip for only 29% of test digits (W-014). Prove before you trust.
 - **The products are fast now; the bookkeeping isn't.** The eZ80 assembly made a multiply-add 5 to 15 times cheaper, but a LINEAR still spends about 100,000 cycles before its first product. Small models are mostly overhead (W-022).
-- **Learning and opening are slow on the eZ80.** A learning step costs about 16,000 cycles per weight, and the load-time proof about 2,500 per int8 weight. Both were predicted 40 to 80 times cheaper (W-006, W-007). The likely cause is 32-bit arithmetic that the 24-bit chip does in software; a 24-bit rewrite is the next card (W-023). Learning gives the right bytes, slowly.
+- **The first eZ80 learning and loading code was slow.** A learning step cost 16,000 cycles per weight and the load-time proof 2,500 per int8 weight, 40 to 80 times more than predicted (W-006, W-007): 32-bit arithmetic that the 24-bit chip does in software. 24-bit sums, skipping products that are 0 and a CRC done in bytes made learning 8.4 times faster and opening 9 times faster, with the same bytes (W-023 to W-025). Learning is still about 5 times the cost of a forward pass; assembly for the update is the next card (W-026).
 - **A laptop is a poor chip to probe:** its clock changes and its timer is coarse (W-017, W-020, W-021). The probe is for chips with a cycle counter.
 
 ## What it is like to use
@@ -72,7 +72,7 @@ We write a prediction with a probability before each experiment ([LAB.md](LAB.md
 - **A compiler** to a `.wgl` file: 17 integer operations, a memory plan, weights left in flash.
 - **A C99 runtime** with no heap, no floating point, no recursion and no mutable globals.
   - Calls: `wgl_open`, `wgl_run`, `wgl_learn` and `wgl_learn_guarded`, plus `wgl_step`, which runs one operation at a time so a calculator UI stays responsive.
-  - 42,575 bytes of code on the eZ80, with learning and the load-time proof.
+  - 43,841 bytes of code on the eZ80, with learning and the load-time proof.
   - The inner loops are assembly on the eZ80 and portable C everywhere else.
 - **A command line:** `waggle info | check | run | report | pack | bench | learned | prove | probe`.
 
@@ -90,8 +90,8 @@ All measured, and each row says where. Training and Python numbers are from an A
 | Same bytes on the eZ80 as in Python | 17,790 / 17,790 bounded random programs (assembly); 20,000 / 20,000 (C) | `tests/test_ez80.py` |
 | Same learning in C and Python | 10,000 programs × 20 steps; receipts equal over 40,000 steps; 5,000 guarded calls | `tests/test_learn.py`, `test_receipts.py`, `test_guard.py` |
 | Same learning on the eZ80 as in Python | 2,000 programs × 10 steps and 500 guarded calls, 0 differences; all 900 steps of example 04 | `tests/test_ez80_learn.py`, `experiments/ez80_learning_and_open.py` |
-| One learning step on the eZ80, example 04 | 209 ms for the last layer (42 times its forward pass), 966 ms for both layers | `experiments/ez80_learning_and_open.py`, LAB W-006 |
-| Opening a file on the eZ80 (CRC and the proof) | 123 ms for 1 KB of int8 weights, 1.1 s for 10 KB, 11.2 s for 100 KB | the same, LAB W-007 and W-008 |
+| One learning step on the eZ80, example 04 | 28 ms for the last layer, 115 ms for both layers (the whole 900-step stream in 124 s); was 209 ms and 966 ms before 24-bit arithmetic and skipping zero products | `experiments/ez80_learning_and_open.py`, LAB W-006, W-023, W-024 |
+| Opening a file on the eZ80 (CRC and the proof) | 18 ms for 1 KB of int8 weights, 130 ms for 10 KB, 1.25 s for 100 KB; was 9 times slower with 32-bit arithmetic | the same, LAB W-007, W-008, W-023, W-025 |
 | Learning a new handwriting on the device | 0.458 → 0.772 on the new hand (float SGD: 0.790); printed digits 0.937 → 0.853 | `examples/04_learning_on_device.py` |
 | Integer learning against float SGD | never more than 1.2 points behind in 30 settings | `experiments/learning_int_vs_float.py` |
 | Proving a property over every input of a 2-input int8 model | 65,536 inputs in 0.03 s | `examples/05_prove_a_thermostat.py` |
@@ -138,7 +138,7 @@ A new chip needs a C99 compiler and the memory `wgl_memory()` asks for; `waggle 
 
 Version 0.1, December 2026.
 - **Tested:** the Python side, the compiler, the C runtime, learning and the proofs are checked against each other on every change. The TI-84 Plus CE target is tested in a cycle-accurate emulator with a stub ROM (no TI code).
-- **Next:** 24-bit arithmetic for the proof and the learning step on the eZ80 (W-023), cutting the per-operation overhead, a learning guard with stated slack, a real microcontroller through `waggle probe`, and a run on a physical calculator.
+- **Next:** assembly for the learning update on the eZ80 (W-026), cutting the per-operation overhead, a learning guard with stated slack, a real microcontroller through `waggle probe`, and a run on a physical calculator.
 
 Waggle grew out of the [Pico lab](https://github.com/calelamb/Pico), which builds TI Copilot and CalcCode for the TI-84 Plus CE.
 
