@@ -1,12 +1,26 @@
 # What is new about Waggle, and what isn't
 
-*22 December 2026. One evening of searching: about 50 web searches and 30 GitHub searches, for new ideas and for reasons why they are old.*
+*Searched on 22 December 2026: about 50 web searches and 30 GitHub searches for the Pico lab's ideas, and a second pass for Waggle 0.1's own claims.*
 
-**Not finding something is not a proof.** GitHub search found little for most of our words, papers behind paywalls were not read, and products don't publish how they work. The honest sentence is "we know of no other framework that does this", with this page behind it.
+**Not finding something is not a proof.** Search found little for most of our words, papers behind paywalls were not read, and products don't publish how they work. The honest sentence is "we know of no other framework that does this", with this page behind it.
 
-How well a source was read: **[R]** abstract or README read. **[S]** only the search engine's summary. **[N]** read for our earlier notes in `docs/research/notes`. "Sure" is how sure I am of the verdict.
+How well a source was read: **[R]** abstract or README read. **[S]** only the search engine's summary. **[N]** read for the Pico lab's earlier notes.
 
-## 1. The four points in DESIGN.md are not new
+## 0. What Waggle 0.1 claims
+
+Every part of Waggle exists somewhere else. What we have not found is all of them in one small framework, and two of them done this way.
+
+| Part | Who did it before | What Waggle adds |
+|---|---|---|
+| Quantization-aware training to int8, int4, ternary | Everyone: PyTorch, TensorFlow Lite, Brevitas, and many papers | Nothing new. A small, readable version |
+| An integer interpreter in Python that predicts the device byte for byte | [ez80ai](https://github.com/tornadus/ez80ai) on this calculator [R], [tinyml](https://github.com/viknesh-ai/tinyml) [R] | Tested against the emulated eZ80 on tens of thousands of random programs (`tests/test_ez80.py`) |
+| Knowing the machine before you train | [MCUNet](https://arxiv.org/abs/2007.10319) [S]; [ECLIPSE](https://github.com/ishaan2006/ECLIPSE) predicts run time on this calculator [R] | Cycle costs per operation measured in the emulator, a report per model |
+| Training in whole numbers on a microcontroller | [Tin-Tin](https://arxiv.org/abs/2504.09405) (2025) [S], [TI's integer on-device training](https://software-dl.ti.com/C2000/esd/mcu_ai/user_guide/integer_ondevice_training/overview.html) (NITI-based) [S], [PocketNN](https://arxiv.org/abs/2201.02863) [S], [On-Device Training Under 256KB](https://arxiv.org/abs/2206.15472) [S], [fully quantized training on Cortex-M](https://arxiv.org/abs/2407.10734) [S]. On this calculator: [SignalML-CE](https://github.com/lunarcit0/SignalML-TI84CE) trains there [R] | Last LINEAR layers only, with a **Python twin that predicts every learning step on the device byte for byte**, so a year of learning on the device can be replayed on a laptop. We found no other framework that promises this (believed) |
+| A bound on weights so that sums can't overflow | [A2Q](https://arxiv.org/abs/2308.13504) and [A2Q+](https://arxiv.org/abs/2401.10432) constrain the L1 norm while training [S] | The **device itself** proves the bound from the file at load, for any input, and **keeps it true through every learning step** (a step that would break it is not taken). We found no other runtime that does this (believed) |
+
+The last two rows are the claims. Both are "believed", not "measured": a search can't measure absence.
+
+## 1. The four points of the first design are not new
 
 | Point | Who has it |
 |---|---|
@@ -48,7 +62,7 @@ They are good reasons to use Waggle. They are not what makes it special.
 
 **C. The ROM as layers**
 - [Estimate and Replace](https://arxiv.org/abs/1804.09028) trains a network around an outside function it can't differentiate [S]. [Physical neural networks](https://arxiv.org/abs/2104.13386) use lasers and circuits as layers [S]. [The Neural Compiler](https://www.alphaxiv.org/abs/2605.22498.md) makes frozen layers from sin, exp and ln [S].
-- **Left:** the ROM of the target. But it is not free: `os_Eval` takes about 1.5 ms per call before any maths (H-007), so 32 such units cost 50 ms or more. Calling TI's routines directly may be faster, we haven't measured it. It is better used as a *tool* that one decision calls, and then it is idea A.
+- **Left:** the ROM of the target. But it is not free: `os_Eval` takes about 1.5 ms per call before any maths (measured in the Pico lab, H-007), so 32 such units cost 50 ms or more. Calling TI's routines directly may be faster, we haven't measured it. It is better used as a *tool* that one decision calls, and then it is idea A.
 
 **D. Measured cycles in training**
 - [MicroNAS](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11880394/) uses times measured per operation [S], TinyNS asks the real board during the search [R], MCUNet fits the network to the memory [S].
@@ -72,104 +86,20 @@ They are good reasons to use Waggle. They are not what makes it special.
 - **Left:** as the promise of an ML framework: retrain, learn on the device, flip bits, and the promise needs no new test. Networks are normally tested again after every change of a weight.
 
 **I. Only evidence is a reward**
-- [Reward Hacking Benchmark](https://arxiv.org/abs/2605.02964): models paid for results skip checks [S]. We saw it too: 99.9% → 71.6% right (F34).
-- **Left:** a language in which a program *can't* name its own reward (spec 03). A good rule that belongs to A.
+- [Reward Hacking Benchmark](https://arxiv.org/abs/2605.02964): models paid for results skip checks [S]. We saw it too: 99.9% → 71.6% right (Pico lab, F34).
+- **Left:** a language in which a program *can't* name its own reward (the Pico lab's language spec). A good rule that belongs to A.
 
 **J. ROM bytes as random weights.** Odds that it ever beats a generated sequence: **0.07**
 - [SeedLM](https://arxiv.org/abs/2410.10714) and [PRANC](https://arxiv.org/abs/2206.08464) store a seed instead of weights [S]. A model would store only addresses in the 4 MB that are already there. Against it: a shift register gives better noise, for nothing, on every version of the OS.
 - Cheapest test: the same small network with hidden weights from random bytes and from program bytes of the same size, only the last layer trained. An hour, on the Mac.
 
-## 4. The heart: two ideas and one guard
+## 4. Ideas for later
 
-> **Train what you like. The promises hold for every weight.**
+These came out of the Pico lab, whose own Waggle *language* (a small language for calculator programs with learned decisions and checked answers) is a separate project. None of this is in Waggle 0.1.
 
-Both claims describe what we would build. Today the language runs on a computer, against a stand-in for TI-OS, and the Python below doesn't exist. The odds are written before any run; the experiments need cards in `lab/ledger.md` first.
-
-### Heart 1: a model may choose, only the machine may vouch (A + H + I)
-
-**Claim.** *We know of no other machine learning framework whose exported model is a program with learned decisions, and whose runtime, on the device, labels an answer only by checks it saw pass itself, whatever the weights contain.*
-
-**On the calculator.** A key `SCRAMBLE`. Solve `X^2-5X+6`: PROVED. Press it: the decision table is filled with random bytes. Solve again: maybe slower, maybe "I can't confirm this", never a false PROVED. No ordinary network can offer this key.
-
-```python
-import waggle as wg
-
-prog  = wg.program("planner.wag")          # exact tools, checks, one `choose next`
-print(prog.choices["next"].situations)     # 8: all that the model can ever see
-
-brain = wg.nn.Table(prog.choices["next"])  # or a small network with the same inputs
-prog.use(brain)
-wg.fit(prog, train_problems, reward="proved", price="seconds")
-
-r = prog.run("X^2-4", -10, 10)
-print(r.value, r.level, r.evidence)        # the level comes from the machine's record
-
-brain.scramble(seed=1)                     # random weights
-assert prog.run("X^2-4", -10, 10).level_is_true()    # compares with the answer key, on the Mac
-prog.save("planner.wgl")
-```
-
-**What it takes.** There already: the language, two machines that agree, the evidence record, the rule that an illegal option is never taken, and the prover (`waggle/`). Missing: trained tables in the machine (spec 04, W12), a section for programs in `.wgl`, `wg.program` and `wg.fit`, the runtime on the calculator (W8), and a way to add your own tools and checks. Without the last one it is a maths program, not a framework.
-
-**Cheapest experiment that could kill it.** Two, because it can fail in two ways.
-1. *Is the promise true?* Run `planner.wag` on 894 problems along **every** path of decisions, at most 5 per problem. That covers all possible tables. One wrong PROVED kills the claim. Half an hour. Odds that it holds: **0.90**.
-2. *Is the learning worth anything?* On our own maths problems it is not: a trained planner beat the fixed order by only 0.0022 points (H-037, refuted). So take a second subject, for example splitting numbers into factors: three methods, and the check is multiplying. A learned choice must save at least 10% of the time on unseen numbers. An evening. Odds: **0.40**. If it fails, `choose` is decoration and heart 1 is only a checking machine.
-
-Odds that the claim survives a hostile expert: **0.60**. He will say "that is a proof kernel plus learned guidance", and he is right about the parts.
-
-**What it does not promise.** CHECKED means "this check ran and passed", not "right": of 4,424 answers from programs that only sample, 431 wrong ones stayed CHECKED (H-039). PROVED rests on our prover, which is tested and not itself proved, and the label has been wrong before (H-016, repaired). Bad weights can still make answers slow or missing.
-
-### Heart 2: one tree, two uses (E + H, priced by D)
-
-**Claim.** *We know of no other framework that lists every way a program's learned decisions can go, and uses this one tree both to train with the exact gradient and to audit the program for all possible weights.*
-
-Every loop has a limit and every decision sees a few small values, so the tree is finite. In an earlier agent, 2,000 problems had 126,536 states, about 63 each. The copy at each decision is the 9 KB of the program machine, not the whole calculator.
-
-**On the calculator.** `X^2-5X+6`, key `ALL WAYS`: the screen counts up and says, for example, "5 ways to decide. Lowest label: CHECKED. Wrong: 0. Longest: N calls."
-
-```python
-import waggle as wg
-
-prog = wg.program("planner.wag")
-tree = wg.tree(prog, train_problems, price="ti84ce")   # every path once, with its time
-
-brain = wg.nn.Table(prog.choices["next"])
-opt   = wg.optim.Adam(brain.parameters(), lr=1e-2)
-for step in range(200):
-    loss = -tree.expected_reward(brain)                # exact: nothing is sampled
-    loss.backward(); opt.step(); opt.zero_grad()
-
-audit = wg.audit(prog, test_problems)                  # all paths, so all weights
-print(audit.wrong_but_proved)                          # must be 0
-print(audit.lowest_level, audit.most_engine_calls)
-```
-
-**What it takes.** `sim/rl.py` and `train/graph.py` do the training half for one agent. The compiler already adds up the most engine calls. Missing: the same for any `.wag` program, stopping and copying at `choose` (the machine can already stop there), and the report. The Python part is days, not weeks.
-
-**Cheapest experiment that could kill it.** Count paths and states for the ten example programs and for `planner.wag` with 6 options and 8 rounds. If a normal program needs more than 100,000 states per problem, it only works for toys. An hour. Odds that it stays below: **0.65**.
-
-Odds that the claim survives a hostile expert: **0.50**. He will say "dynamic programming plus model checking". The answer is: yes, and here both are one line each.
-
-**What it does not promise.** The audit covers all weights **for the problems in the list**, not all problems.
-
-### The guard: the loader does the sums itself (G)
-
-**Claim.** *We know of no other runtime for this class of machine that recomputes at loading, from the weights themselves, that no sum of the model can overflow.* Not a heart, but it completes the motto: the only promise that depends on the weights is checked again whenever they change.
-
-**On the calculator.** Change one bias and repair the checksum. The loader says: `Layer 2, output 7: the sum can reach 5,210,000. Limit 4,194,303.`
-
-```python
-report = wg.export.guard(program)
-print(report.largest_sum, report.arena_bytes, report.most_engine_calls)
-broken = program.with_bias("fc2", output=7, value=5_000_000)
-wg.interp.load(broken)          # raises: names the layer, the output and the sum
-```
-
-**What it takes.** One loop over the weights in `wgl_open`, with the rule of DESIGN.md, section 4. **Kill test:** the time for 100 KB of weights on the emulated processor. Over 1 s at every start, and nobody will leave it on. My estimate is 0.1 to 0.3 s. Odds that it holds up: **0.75**. A bound in *cycles* is not possible where TI's own routines are called, because we know of no published longest time for them. Say "at most N engine calls".
-
-**Order:** the every-path run of heart 1 first. It costs half an hour, tests both hearts, and needs no new framework.
-
-**The rival to fear** is our own W13: Lua with a good library. If it can keep the same promises, the language is not the invention, the record and the audit are.
+- **A model may choose, only the machine may vouch** (A + H + I). The exported model is a program with learned decisions, and the runtime labels an answer only by checks it saw pass itself, whatever the weights contain. Closest: learned choices in programs (HAM, ALisp, SmartChoices) and "verified only by a kernel" for language models (EG-VAR, PCM). Odds, written by the lab before any test, that the claim survives a hostile expert: 0.60.
+- **One tree, two uses** (E + H). List every way a program's learned decisions can go; use the tree both for the exact gradient and to audit the program for every possible weight. Odds: 0.50.
+- **The guard** (G) is no longer an idea: it is DESIGN.md section 10, built in 0.1. Its cost on the eZ80 is card W-007 in `LAB.md`.
 
 ## 5. Words we must not use
 
@@ -184,6 +114,5 @@ wg.interp.load(broken)          # raises: names the layer, the output and the su
 | "invented learned choices", "invented evidence" | [1997](https://proceedings.neurips.cc/paper_files/paper/1997/file/5ca3e9b122f61f8f06494c97b1afccf3-Paper.pdf) and [1973](http://www.erights.org/history/morris73.pdf) [N] |
 | "free layers from the ROM" | 1.5 ms per call through `os_Eval` |
 | "faster because it doesn't multiply" | Not shown on this processor |
-| "the learned planner makes it better" | Not on our problems so far (H-037) |
-| "bit for bit the same" for the maths tools | True for networks. The last digit of a decimal can differ (spec 04, section 8) |
+| "the learned planner makes it better" | Not on the Pico lab's problems so far (H-037) |
 | "cycle-accurate", without saying of what | Only for runs in the emulator, never for estimates |
