@@ -8,7 +8,7 @@ import numpy as np
 
 import waggle as wg
 from waggle import data, fit, interp, nn
-from waggle.export import pack
+from waggle.export import Learn, compile, pack
 from waggle.quant import calibrate, prepare
 from waggle.tensor import Tensor
 
@@ -197,15 +197,64 @@ class Predict(unittest.TestCase):
             self.assertGreaterEqual(r.forgets, r.keep_before - r.keep_after - 1e-12)
             self.assertEqual(r.keeps, r.forgets <= self.result.most_forgotten)
 
+    def test_each_streams_loss_is_kept_the_given_one_first(self) -> None:
+        for r in self.result.rows:
+            self.assertEqual(len(r.losses), 4)
+            self.assertAlmostEqual(max(r.losses), r.keep_before - r.keep_after)
+        one = search(rates=(0.05,), mixes=((1, 2),)).rows[0]
+        self.assertAlmostEqual(self.result.rows[0].losses[0], one.losses[0])
+
     def test_worst_is_the_old_rule(self) -> None:
         for r in search(rates=(0.05,), mixes=((1, 2),)).rows:
             self.assertAlmostEqual(r.forgets, r.keep_before - r.keep_after)
 
 
+class Pooled(unittest.TestCase):
+    def test_a_rows_loss_as_given_plus_the_pooled_spread(self) -> None:
+        result = search(rates=(0.05, 0.01), mixes=((1, 2),), folds=3, bound="pooled")
+        rows = result.rows
+        diffs = [loss - r.losses[0] for r in rows for loss in r.losses[1:]]
+        spread = float(np.sqrt(np.mean(np.square(diffs))))
+        for r in rows:
+            self.assertAlmostEqual(r.forgets, r.losses[0] + 1.645 * spread)
+            self.assertEqual(r.keeps, r.forgets <= result.most_forgotten)
+            self.assertEqual(r.block, search(rates=(r.rate,), mixes=((1, 2),)).rows[0].block)
+
+    def test_one_stream_has_nothing_to_pool(self) -> None:
+        with self.assertRaisesRegex(ValueError, "pooled"):
+            search(rates=(0.05,), mixes=((1, 2),), bound="pooled")
+
+
+class Schedules(unittest.TestCase):
+    def test_a_rate_per_pass_resumes_the_memory_in_each_passs_program(self) -> None:
+        model, example = small()
+        row = search(rates=((0.05, 0.01),), mixes=((1, 2),), passes=(1, 3)).rows
+        self.assertEqual([r.passes for r in row], [1, 3])
+        stream = fit.mix(shifted(60, 1), data.digits(30, seed=2).arrays, 1, 2)
+        block = None
+        for rate in (0.05, 0.01, 0.01):           # the last rate goes on
+            program = compile(model, example, learn=Learn(["0", "2"], lr=rate))
+            twin = interp.Interpreter(program)
+            twin.learn_start() if block is None else twin.learn_resume(block)
+            for x, label in zip(*stream):
+                twin.run(x)
+                twin.learn(int(label))
+            block = twin.learn_block()
+        self.assertEqual(row[1].block, block)
+        self.assertEqual([p.learn[0].w_mult for p in row[1].programs],
+                         [compile(model, example, learn=Learn(["0", "2"], lr=r)).learn[0].w_mult for r in (0.05, 0.01, 0.01)])
+        self.assertIn("0.05>0.01", str(search(rates=((0.05, 0.01),), mixes=((1, 2),))))
+
+    def test_a_one_rate_schedule_is_that_rate(self) -> None:
+        a = search(rates=((0.05,),), mixes=((1, 2),)).rows[0]
+        b = search(rates=(0.05,), mixes=((1, 2),)).rows[0]
+        self.assertEqual(a.block, b.block)
+
+
 class Refusals(unittest.TestCase):
     def test_bad_arguments(self) -> None:
         model, example = small()
-        for changes, words in [({"rates": ()}, "rate"), ({"rates": (0.0,)}, "rate"), ({"mixes": ()}, "mix"),
+        for changes, words in [({"rates": ()}, "rate"), ({"rates": (0.0,)}, "rate"), ({"rates": ((),)}, "rate"), ({"rates": ((0.05, 0.0),)}, "rate"), ({"mixes": ()}, "mix"),
                                ({"mixes": ((-1, 2),)}, "mix"), ({"passes": 0}, "passes"),
                                ({"layers": []}, "layer"), ({"streams": 0}, "streams"), ({"folds": -1}, "folds"), ({"bound": "best"}, "bound"),
                                ({"passes": ()}, "passes"), ({"passes": (0, 2)}, "passes"), ({"new": (np.zeros((3, 35)), np.zeros(2))}, "new")]:

@@ -334,12 +334,42 @@ Result:         Refuted, 5 broken of 8 picked (`experiments/learning_transfer.py
 Surprise:       The finer ruler made the tool pick on every seed (with 300 digits it found nothing on seed 3), but the misses stayed: 0.1 to 1.5 points over. Most of what moves between streams is the stream, not the ruler, so a margin has to come from the spread between streams.
 Next:           W-034: judge on disjoint folds of the samples with a prediction bound, and lower rates and more passes in the grid.
 
-### W-034  Folds and a prediction bound make the choice carry (design seeds)      status: proposed
+### W-034  Folds and a prediction bound make the choice carry (design seeds)      status: confirmed
 Claim:          With 2,000 printed test digits, each setting judged on 4 streams (the samples as given and 3 disjoint folds of them, each cycled to the full length), a setting kept only if the upper 95% prediction bound of its print loss over those streams is at most 3 points, and rates 0.05 to 0.002 with 3 or 5 passes in the grid: on seeds 0 to 7, the picked setting breaks the 3-point bound on a second stream on at most 1 of the seeds where it picks, and it picks on at least 6.
 Why it might be true: W-033 says the spread between streams is real; folds share no samples, and a third of the data spreads more than all of it, so the bound should be conservative. Lower rates give models that forget too fast at 0.01 a setting to pick.
 Prediction:     Claude p=0.45. Against it: with 4 streams the spread is itself poorly measured, and folds cycled 3 times may forget in a different way from the real stream.
 Cheapest test:  `experiments/learning_transfer.py`, a "folds" way. About 20 minutes on the twin. These seeds shaped the design, so a pass here is followed by an acceptance run on 16 fresh seeds (W-035) before anything is claimed.
 Kill criterion: 2 or more broken, or fewer than 6 picked.
+Result:         Confirmed as worded (`experiments/learning_transfer.py 2000 folds`, seeds 0 to 7, 56 to 59 s a model). Picked on 7 of 8 (none on seed 2); the print bound broke on 0 of 7: printed on the second stream -0.9, -1.0, +0.1, -0.8, -1.2, -1.0, -1.1. But the tool now buys that with the hand: it picked rates 0.005 and 0.002 on 4 seeds, and the hand gained +14.6, +9.6, +4.2, +12.4 there (+15.4 to +28.6 on the others). Only 3 of 8 meet both targets.
+Surprise:       The bound is far too cautious: it said up to 2.4 to 2.9 points could be lost where about 1 was. Each choice took under a minute, half the budget.
+Next:           W-035: is it the folds (a third of the samples, repeated 3 times) that forget more than a real stream? If so, centre the bound on the stream as given and take only the spread from the folds.
+
+### W-035  Folds forget more than a real stream                              status: refuted
+Claim:          Over every row of the folds run on seeds 0 to 7, the mean print loss of the 3 fold streams exceeds the loss of the stream as given by at least 1 point on average, and a second stream of new samples loses within 0.5 points of the stream as given on average.
+Why it might be true: a fold has 67 samples seen 9 times in 3 passes instead of 200 seen 3 times; repeating few samples moves the weights further along the same few directions, which is what costs the print.
+Prediction:     Claude p=0.55.
+Cheapest test:  the same run, printing each row's loss on each stream, and the second stream for the picked rows. About 8 minutes.
+Kill criterion: the fold excess under 1 point.
+Result:         Refuted (`experiments/fold_excess.py`, 160 rows over seeds 0 to 7). The folds lose only +0.22 points more than the stream as given on average (per seed -0.80 to +1.10). A second stream of new samples loses +0.01 more than the stream as given on average, with an sd of 1.10 points (per seed, mean -0.87 to +1.44, sd 0.58 to 0.98).
+Surprise:       The second half of the claim held: the stream as given is an unbiased guess of a new stream, give or take 1.1 points. So the caution in W-034 isn't the folds; it is estimating each row's spread from 4 streams, where the 95% factor is 2.63 sd instead of about 1.65. The spread looks alike across the rows of one model, so it can be pooled.
+Next:           W-036, a pooled bound. And a sober number: to keep 3 points at 95% with an sd of 1.1, a row may lose about 1.2 points on the stream as given; rate 0.01 loses about 2. Rate alone may not reach the hand target on every model.
+
+### W-036  A pooled bound keeps the print and the hand                     status: refuted
+Claim:          With bound="pooled" (a row's loss on the stream as given, plus 1.645 times the root mean square of every fold-minus-given loss over all rows of the call), on seeds 0 to 7: the print bound breaks on a second stream on at most 1 of the seeds where a setting is picked, a setting is picked on at least 6, and the hand gains at least 15 on the second stream on at least 6.
+Why it might be true: W-035 says the given stream is unbiased with an sd of about 1.1 points, alike across rows; pooling measures that sd from about 60 differences instead of 4, so the margin falls from about 2.5 points to about 1.8.
+Prediction:     Claude p=0.25. Against it: 1.8 points of margin still leaves about 1.2 points of loss to spend, and W-029 says rates that lose that little gain about 15 on the hand: right at the target.
+Cheapest test:  `experiments/learning_transfer.py 2000 pooled`, seeds 0 to 7. About 8 minutes.
+Kill criterion: any of the three counts missed.
+Result:         Refuted on the hand, 5 of 8 (`experiments/learning_transfer.py 2000 pooled`, 55 s a model). Picked on 8 of 8; the print bound broke on 0 of 8 (second stream -0.0 to -2.8). The hand on the second stream: +18.8, +18.6, +11.2, +7.4, +16.4, +5.0, +28.6, +19.6.
+Surprise:       The promise about the print now holds on 15 of 15 picks over W-034 and W-036. What fails is the trade: on seeds 2, 3 and 5 no constant rate that keeps the print within the bound gains 15 on the hand. That is a limit of constant rates, not of the tool.
+Next:           W-037: let the rate fall pass by pass. Needs no change to the runtime: between passes an app resumes the learn memory in a second file compiled at a lower rate.
+
+### W-037  A rate that halves every pass buys the hand back                status: proposed
+Claim:          Adding three halving schedules to the pooled grid (start at 0.04, 0.02 or 0.01, halve after every pass) gives, on seeds 0 to 7: picks on at least 7, the print bound broken on at most 1 of them on a second stream, and the hand up 15 or more on the second stream on at least 7.
+Why it might be true: W-019 found the print falls early in a stream and is partly won back. A high first pass learns the hand fast; later passes at a falling rate let the rehearsed print pull back with less new damage. Schedules like this are the standard way to settle SGD (reported elsewhere, floats).
+Prediction:     Claude p=0.30. Against it: the damage to the print is done in the first pass, at the high rate, and later slow passes may not undo it.
+Cheapest test:  schedules in `fit.learning` (a rate given as a tuple is a rate per pass), simulated on the twin by resuming the learn memory in a program compiled at each pass's rate, which is what the device would do with one file per rate. Seeds 0 to 7, about 15 minutes.
+Kill criterion: any of the three counts missed.
 Result:
 Surprise:
 Next:
@@ -380,14 +410,17 @@ Next:
 | W-032 | 0.40 | refuted (2 of 8) |
 | W-032 baseline | 0.35 | refuted (3 of 8) |
 | W-033 | 0.30 | refuted (5 broken of 8) |
+| W-034 | 0.45 | confirmed as worded (0 broken of 7; the hand lost instead) |
+| W-035 | 0.55 | refuted (folds +0.22, not +1) |
+| W-036 | 0.25 | refuted (the hand 5 of 8; the print 8 of 8) |
 
-Thirty-two predictions are settled: 9 confirmed, 23 refuted. The probabilities add up to 15.75, so Claude expected about 16 to come true and 9 did. Brier score 0.184 (always saying 0.5 would score 0.25).
+Thirty-five predictions are settled: 10 confirmed, 25 refuted. The probabilities add up to 17.00, so Claude expected about 17 to come true and 10 did. Brier score 0.187 (always saying 0.5 would score 0.25).
 
 | Claude's p | Cards | Came true |
 |---|---|---|
 | 0.70 to 0.90 | W-001, W-002, W-003, W-007, W-008, W-012, W-027 | 5 of 7 |
-| 0.50 to 0.65 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025, W-029, W-031 | 4 of 10 |
-| 0.35 to 0.45 | W-011, W-017, W-020, W-023, W-028, W-030, W-032, W-032 baseline | 0 of 8 |
-| 0.10 to 0.30 | W-005, W-016, W-018, W-019, W-022, W-024, W-033 | 0 of 7 |
+| 0.50 to 0.65 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025, W-029, W-031, W-035 | 4 of 11 |
+| 0.35 to 0.45 | W-011, W-017, W-020, W-023, W-028, W-030, W-032, W-032 baseline, W-034 | 1 of 9 |
+| 0.10 to 0.30 | W-005, W-016, W-018, W-019, W-022, W-024, W-033, W-036 | 0 of 8 |
 
-The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 5 times in 28, at a mean prediction of 0.45. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots (under 0.20) have not come true yet (0 of 6), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.
+The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 6 times in 31, at a mean prediction of 0.44. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots (under 0.20) have not come true yet (0 of 6), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.

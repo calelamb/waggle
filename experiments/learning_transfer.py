@@ -18,20 +18,31 @@ import time
 from guard_per_pass import E
 from last_layer_only import small_model
 from waggle import data, fit, interp
+from waggle.fit_learning import _rate_text as rate_text
 
 FIRST, LAST = (int(a) for a in os.environ.get('SEEDS', '0-7').split('-'))
 SEEDS = tuple((m, 100 * m + 1, 100 * m + 2, 100 * m + 3, 100 * m + 4) for m in range(FIRST, LAST + 1))
 WAYS = {"one stream": dict(most_forgotten=0.03), "half bound": dict(most_forgotten=0.015),
         "worst of 4": dict(most_forgotten=0.03, streams=4),
         "folds": dict(most_forgotten=0.03, folds=3, bound="predict", rates=(0.05, 0.02, 0.01, 0.005, 0.002),
-                      mixes=((1, 2), (1, 1)), passes=(3, 5))}
+                      mixes=((1, 2), (1, 1)), passes=(3, 5)),
+        "pooled": dict(most_forgotten=0.03, folds=3, bound="pooled", rates=(0.05, 0.02, 0.01, 0.005, 0.002),
+                       mixes=((1, 2), (1, 1)), passes=(3, 5)),
+        "schedules": dict(most_forgotten=0.03, folds=3, bound="pooled", mixes=((1, 2), (1, 1)), passes=(3, 5),
+                          rates=(0.05, 0.02, 0.01, 0.005, 0.002, *(tuple(r / 2 ** i for i in range(5))
+                                                                    for r in (0.04, 0.02, 0.01))))}
 GRID = dict(rates=(0.05, 0.02, 0.01), mixes=((1, 2), (1, 1), (2, 1)), passes=E.PASSES)
 
 
 def after(program, stream, passes: int) -> bytes:
-    twin = interp.Interpreter(program)
+    """The learn memory after `passes` passes; `program` may be one program, or one per pass (a schedule)."""
+    programs = list(program) if isinstance(program, (list, tuple)) else [program] * passes
+    twin = interp.Interpreter(programs[0])
     twin.learn_start()
-    for _ in range(passes):
+    for i in range(passes):
+        if programs[i] is not twin.program:
+            block, twin = twin.learn_block(), interp.Interpreter(programs[i])
+            twin.learn_resume(block)
         for x, label in zip(*stream):
             twin.run(x)
             twin.learn(int(label))
@@ -54,11 +65,11 @@ def run(seeds: tuple[int, ...], keep: int = 300, ways: tuple[str, ...] = tuple(W
             print(f"model seed {model_seed} {way}: nothing kept its word on the first stream ({seconds:.0f} s)")
             kept_word[way] = False
             continue
-        block = after(chosen.program, fit.mix(second, kept, *chosen.mix), chosen.passes)
+        block = after(chosen.programs, fit.mix(second, kept, *chosen.mix), chosen.passes)
         hand = E.accuracy(chosen.program, block, *tests["new_test"]) - chosen.new_before
         printed = E.accuracy(chosen.program, block, *tests["keep_test"]) - chosen.keep_before
         kept_word[way] = printed >= -0.03 and hand >= 0.15
-        print(f"model seed {model_seed} {way}: rate {chosen.rate}, mix {chosen.mix[0]}:{chosen.mix[1]}, "
+        print(f"model seed {model_seed} {way}: rate {rate_text(chosen.rate)}, mix {chosen.mix[0]}:{chosen.mix[1]}, "
               f"{chosen.passes} passes, forgets at most {100 * chosen.forgets:.1f} ({seconds:.0f} s); "
               f"second stream: hand {100 * hand:+.1f}, printed {100 * printed:+.1f} "
               f"{'keeps' if kept_word[way] else 'BREAKS'}", flush=True)
