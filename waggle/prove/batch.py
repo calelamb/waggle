@@ -16,6 +16,7 @@ from waggle.export.graph import ITEM_BYTES, PER_BYTE, DType, Kind, Op, Operation
 from waggle.interp import NUMPY_TYPES, quantize_input
 
 from .kernels import KERNELS
+from .memory import layout
 
 CHUNK = 8192    # runs in memory at one time
 
@@ -25,9 +26,9 @@ def state_tensors(program: Program) -> tuple[int, ...]:
     found: dict[tuple, int] = {}
     for index, t in enumerate(program.tensors):
         if t.kind == Kind.STATE:
-            found.setdefault((t.offset, t.nbytes, t.dtype, t.count), index)
+            found.setdefault((t.offset, t.nbytes, layout(t)), index)
     end = 0
-    for offset, nbytes, _, _ in sorted(found):
+    for offset, nbytes, _ in sorted(found, key=lambda key: key[:2]):
         if offset < end:
             raise ValueError("state tensors overlap in part, so their numbers can't be chosen one by one")
         end = offset + nbytes

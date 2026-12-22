@@ -115,6 +115,32 @@ class Rules(unittest.TestCase):
         low, high = bounds(program, Box(0, 0), state="any").steps[0]
         self.assertEqual((low.tolist(), high.tolist()), ([-127, -127], [127, 127]))
 
+    def test_packed_views_of_the_same_bytes_are_laid_out_apart(self) -> None:
+        """T2 [2, 3] keeps one row per byte, with a slot left over; T2 [6] packs four numbers a byte. Same
+        bytes, same count, another layout: the range written through one must not be read through the other."""
+        from waggle.export.graph import DType, Program
+        from waggle.prove import Range, check, prove
+        tensors = (Tensor(DType.T2, (2, 3), Kind.ARENA, 0), Tensor(DType.T2, (6,), Kind.ARENA, 0),
+                   Tensor(DType.T2, (6,), Kind.ARENA, 2))
+        program = Program(tensors, (Operation(Op.COPY, (1,), 2),), inputs=(0,), outputs=(2,), arena_size=4)
+        real = interp.run(program, np.full((2, 3), -2))
+        low, high = bounds(program, Box(-2, -1)).outputs[0]
+        self.assertTrue(np.all(low <= real) and np.all(real <= high), (low, high, real))
+        verdict = prove(program, Box(-2, -1), Range(-2, -1))
+        self.assertEqual(verdict.status, "false")
+        self.assertFalse(check(program, Box(-2, -1), Range(-2, -1), (("B",),)))
+
+    def test_packed_rows_are_all_behind_the_first_index(self) -> None:
+        """T2 [3, 2, 3] has rows of 6, T2 [6, 3] rows of 3: 18 numbers in 6 bytes both, and both end in 3."""
+        from waggle.export.graph import DType, Program
+        tensors = (Tensor(DType.T2, (3, 2, 3), Kind.ARENA, 0), Tensor(DType.T2, (6, 3), Kind.ARENA, 0),
+                   Tensor(DType.T2, (6, 3), Kind.ARENA, 6))
+        self.assertEqual((tensors[0].nbytes, tensors[1].nbytes), (6, 6))
+        program = Program(tensors, (Operation(Op.COPY, (1,), 2),), inputs=(0,), outputs=(2,), arena_size=12)
+        real = interp.run(program, np.full((3, 2, 3), -2))
+        low, high = bounds(program, Box(-2, -1)).outputs[0]
+        self.assertTrue(np.all(low <= real) and np.all(real <= high), (low, high, real))
+
     def test_bad_boxes_are_refused(self) -> None:
         for box in (Box(1, 0), Box(-200, 0), Box(0, np.zeros(3, int)), Box(0.5, 1)):
             with self.subTest(box=box), self.assertRaises(ValueError):

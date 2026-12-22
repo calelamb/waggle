@@ -68,16 +68,18 @@ static uint8_t wgl_study(wgl_model_t *m, const uint8_t *batch, uint16_t n)
     return WGL_OK;
 }
 
+/* The refusals in the order of DESIGN.md, section 13: WGL_E_START, then WGL_E_IO, then WGL_E_LEARN. */
 static uint8_t wgl_guard_ready(const wgl_model_t *m, const uint8_t *batch, uint16_t n, const uint8_t *kept,
-                               uint16_t k, const uint8_t *spare)
+                               uint16_t k, const uint8_t *spare, const bool *accepted)
 {
-    if (m->file == NULL)
+    if (m->file == NULL || m->memory == NULL)
         return WGL_E_START;
     if (m->n_inputs != 1)
         return WGL_E_IO;
-    if (m->learn == NULL || spare == NULL || (n > 0 && batch == NULL) || (k > 0 && kept == NULL))
+    if (accepted == NULL || m->learn == NULL || spare == NULL || (n > 0 && batch == NULL) ||
+        (k > 0 && kept == NULL))
         return WGL_E_LEARN;
-    return m->memory == NULL ? WGL_E_START : WGL_OK;
+    return WGL_OK;
 }
 
 uint8_t wgl_learn_guarded(wgl_model_t *m, const uint8_t *batch, uint16_t n, const uint8_t *kept, uint16_t k,
@@ -86,10 +88,9 @@ uint8_t wgl_learn_guarded(wgl_model_t *m, const uint8_t *batch, uint16_t n, cons
     uint16_t before, after = 0;
     uint32_t bytes;
     uint8_t reason;
-    if (accepted == NULL)
-        return WGL_E_LEARN;
-    *accepted = false;
-    reason = wgl_guard_ready(m, batch, n, kept, k, spare);
+    reason = wgl_guard_ready(m, batch, n, kept, k, spare, accepted);
+    if (accepted != NULL)
+        *accepted = false;
     if (reason == WGL_OK)
         reason = wgl_score(m, kept, k, &before);
     if (reason != WGL_OK)

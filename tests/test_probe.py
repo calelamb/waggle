@@ -184,6 +184,18 @@ class TimeOneFile(unittest.TestCase):
         self.assertIn("bad.wgl", said.getvalue())
 
 
+class BadLogs(unittest.TestCase):
+    def test_a_number_too_long_is_a_log_error(self) -> None:
+        text = "waggle-probe-time 1 hz=1000000000 repeat=4 bytes=10\nticks " + "9" * 400 + " 1\nend\n"
+        with self.assertRaisesRegex(read.LogError, "digits"):
+            read.parse_time(text)
+
+    def test_ok_is_zero_or_one_in_a_timing_log(self) -> None:
+        text = "waggle-probe-time 1 hz=1000000000 repeat=4 bytes=10\nticks 50 7\nend\n"
+        with self.assertRaisesRegex(read.LogError, "ok is 0 or 1"):
+            read.parse_time(text)
+
+
 def cli_quietly(argv: list[str]) -> int:
     with contextlib.redirect_stdout(io.StringIO()):
         return cli.main(argv)

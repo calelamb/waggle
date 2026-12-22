@@ -47,9 +47,14 @@ class Timing:
     ok: bool
 
 
+LONGEST = 20    # digits: a 64-bit counter needs 20
+
+
 def _count(word: str, line: int) -> int:
     if not (word.isascii() and word.isdigit()):
-        raise LogError(f"line {line}: '{word}' is not a whole number")
+        raise LogError(f"line {line}: '{word[:LONGEST]}' is not a whole number")
+    if len(word) > LONGEST:
+        raise LogError(f"line {line}: a number of {len(word)} digits; a log's numbers have at most {LONGEST}")
     return int(word)
 
 
@@ -128,7 +133,10 @@ def parse_time(text: str) -> Timing:
     if len(block) != 2 or block[1][1][0] != "ticks" or len(block[1][1]) != 3:
         raise LogError("a timing log has one line 'ticks T ok' before 'end'")
     number, words = block[1]
-    return Timing(hz, repeat, size, _count(words[1], number), _count(words[2], number) == 1)
+    ok = _count(words[2], number)
+    if ok > 1:
+        raise LogError(f"line {number}: ok is 0 or 1")
+    return Timing(hz, repeat, size, _count(words[1], number), ok == 1)
 
 
 def below_one_tick(log: Log) -> int:

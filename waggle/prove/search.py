@@ -13,7 +13,7 @@ import numpy as np
 
 from waggle.export.graph import Program
 
-from .domains import Box, Points
+from .domains import MOST_POINTS, Box, Points
 from .problem import CHUNK, Problem, points_of, volume
 from .properties import Property
 
@@ -139,8 +139,8 @@ def prove(program: Program, domain: Box | Points, prop: Property, *, state: str 
     """Does `prop` hold for every input in `domain`? One call of the model, from a fresh state or from
     any state. `nodes` counts boxes (or chunks of points), `enumerate_below` is the largest box whose
     points are simply all run."""
-    if enumerate_below < 1:
-        raise ValueError("enumerate_below is at least 1")
+    if not 1 <= enumerate_below <= MOST_POINTS:
+        raise ValueError(f"enumerate_below is 1 to {MOST_POINTS:,}: check() runs no larger box point by point")
     problem = Problem(program, domain, prop, state)
     budget = _Budget(seconds, nodes, time.perf_counter())
     if isinstance(domain, Points):
@@ -168,7 +168,7 @@ def check(program: Program, domain: Box | Points, prop: Property, certificate: o
             if not problem.decided(low, high):
                 return False
         elif tuple(entry) == ("E",):
-            if any(problem.first_failure(problem.split(rows)) is not None for rows in points_of(low, high)):
+            if volume(low, high) > MOST_POINTS or any(problem.first_failure(problem.split(rows)) is not None for rows in points_of(low, high)):
                 return False
         elif len(entry) == 4 and entry[0] == "S" and all(isinstance(n, int) for n in entry[1:]):
             v, cut = problem.variable(entry[1], entry[2]), entry[3]

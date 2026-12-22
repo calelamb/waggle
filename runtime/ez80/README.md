@@ -48,5 +48,5 @@ sign. About 76 cycles when both numbers are positive, about 120 otherwise, plus 
 
 ## Limits and tests
 
-`n` must be below 2^18 (the activations are in RAM, so it is). `tests/test_ez80_kernels.py` calls each function on
+`n` must be below 2^16; the runtime never asks for more (one operation sums at most 65,535 terms). The build needs `-DWGL_SUM24`, and `kernels.c` stops with an error without it, because the assembly returns 24-bit sums. `tests/test_ez80_kernels.py` calls each function on
 the emulator against a model in Python; `tests/test_ez80.py` compares whole programs.

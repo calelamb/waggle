@@ -64,8 +64,9 @@ class Generator:
         if same and self.chance(0.6):
             return self.pick(same)
         count = int(np.prod(shape))
+        nbytes = Tensor(dtype, shape).nbytes    # packed rows start on a new byte, so a view keeps the size
         flat = [i for i in self.produced if self.tensors[i].dtype == dtype and self.tensors[i].count == count
-                and self.tensors[i].kind == Kind.ARENA and dtype not in (I4, T2)]
+                and self.tensors[i].kind == Kind.ARENA and self.tensors[i].nbytes == nbytes]
         if flat and self.chance(0.3):
             view = self.add(dtype, shape)
             self.aliases[view] = self.pick(flat)

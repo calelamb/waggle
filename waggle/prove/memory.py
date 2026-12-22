@@ -10,9 +10,17 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from waggle.export.graph import LIMITS, Kind, Program, pack, unpack
+from waggle.export.graph import LIMITS, PER_BYTE, Kind, Program, Tensor, pack, unpack
+from waggle.export.graph import _row_length as row_length
 
 Interval = tuple[np.ndarray, np.ndarray]
+
+
+def layout(t: Tensor) -> tuple:
+    """What fixes which bytes hold which number. A packed type starts every row (all behind the first index)
+    on a new byte, so there the row length matters too: T2 [2, 3] and T2 [6] are both 2 bytes of 6 numbers,
+    and so are T2 [3, 2, 3] and T2 [6, 3] with 18, each pair laid out differently."""
+    return (t.dtype, t.count, row_length(t.shape, t.count) if t.dtype in PER_BYTE else None)
 
 
 class IntervalMemory:
@@ -24,7 +32,7 @@ class IntervalMemory:
         sizes = {Kind.ARENA: program.arena_size, Kind.STATE: program.state_size}
         self.bytes = {kind: bytearray(size) for kind, size in sizes.items()}
         self.known = {kind: np.ones(size, dtype=bool) for kind, size in sizes.items()}
-        self.ranges: dict[tuple[Kind, int], tuple] = {}    # (block, offset) -> (end, dtype, low, high)
+        self.ranges: dict[tuple[Kind, int], tuple] = {}    # (block, offset) -> (end, layout, low, high)
 
     def read(self, index: int) -> Interval:
         if index in self.constants:
@@ -35,7 +43,7 @@ class IntervalMemory:
             values = unpack(bytes(self.bytes[t.kind][start:end]), t.dtype, t.shape)
             return values, values
         found = self.ranges.get((t.kind, start))
-        if found is not None and found[:2] == (end, t.dtype) and found[2].size == t.count:
+        if found is not None and found[:2] == (end, layout(t)):
             return found[2].reshape(t.shape), found[3].reshape(t.shape)
         low, high = LIMITS[t.dtype]
         return np.full(t.shape, low, dtype=np.int64), np.full(t.shape, high, dtype=np.int64)
@@ -51,7 +59,7 @@ class IntervalMemory:
         if exact:
             self.bytes[t.kind][start:end] = pack(low, t.dtype)
         else:
-            self.ranges[(t.kind, start)] = (end, t.dtype, low.ravel(), high.ravel())
+            self.ranges[(t.kind, start)] = (end, layout(t), low.ravel(), high.ravel())
 
     def copy(self, source: int, target: int) -> None:
         a, y = self.program.tensors[source], self.program.tensors[target]

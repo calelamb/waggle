@@ -138,6 +138,19 @@ def corner_trap(width: int = 24):
     return assemble(tensors, ops, [0], [4], values)
 
 
+class Limits(unittest.TestCase):
+    def test_check_refuses_to_run_a_huge_box_point_by_point(self) -> None:
+        from waggle.prove.domains import MOST_POINTS
+        program = corner_trap(16)
+        self.assertGreater(3 ** 16, MOST_POINTS)
+        self.assertFalse(check(program, Box(-1, 1), Class(0), [("E",)]))
+
+    def test_prove_never_writes_a_leaf_check_would_refuse(self) -> None:
+        from waggle.prove.domains import MOST_POINTS
+        with self.assertRaisesRegex(ValueError, "enumerate_below"):
+            prove(network(0), Box(-3, 3), Class(0), enumerate_below=MOST_POINTS + 1)
+
+
 class Corners(unittest.TestCase):
     def test_a_counterexample_in_a_corner_is_found_at_once(self) -> None:
         program = corner_trap()
