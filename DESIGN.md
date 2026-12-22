@@ -7,11 +7,13 @@ This page is the contract between the parts. Whoever builds one part may rely on
 ## 1. What makes it different
 
 1. **What you test is what runs.** The integer interpreter in Python, the C runtime on a computer and the C runtime on the calculator give the same bytes. Tests compare them.
-2. **It knows the machine.** `waggle.device` says before you train whether a model fits into memory and how long one step takes.
-3. **Nothing hidden.** The runtime is C99 without heap, without floating point and without recursion. Weights stay in flash. The exporter plans the memory.
-4. **Small enough to read in an evening.**
+2. **Every file the runtime accepts gives the same bytes on every machine.** The runtime proves, from the file alone, that no sum can pass 22 bits, whatever the inputs. So a 24-bit processor and a 64-bit one can't disagree (section 10).
+3. **It keeps learning on the device, and the promise still holds.** The last layers of a model can be trained on the calculator itself, in whole numbers, bit for bit the same as the Python twin on your computer. A learning step that would break promise 2 is not taken (section 11).
+4. **It knows the machine.** `waggle.device` says before you train whether a model fits into memory and how long one step takes, from cycles measured on the emulated processor.
+5. **Nothing hidden.** The runtime is C99 without heap, without floating point and without recursion. Weights stay in flash. The exporter plans the memory.
+6. **Small enough to read in an evening.**
 
-Honest limits: a number is called *measured* only if somebody ran it, and the page says on what. Everything else is an estimate and is called so.
+Honest limits: a number is called *measured* only if somebody ran it, and the page says on what. Everything else is an estimate and is called so. `docs/what-is-new.md` lists who did each idea before us.
 
 ## 2. Layout
 
@@ -130,9 +132,9 @@ All numbers with the low byte first.
 | 4, 4 | size of the arena, size of the state |
 | 4, 4 | where the weights start, counted from the start of the file; how many bytes |
 | 4 | CRC-32 (as in zlib) of everything after the header |
-| 1, 1, 2 | how many inputs, how many outputs, 0 |
+| 1, 1, 1, 1 | how many inputs, how many outputs, `n_learn` (section 11; 0 for a file without learning), 0 |
 
-Then the inputs and outputs as tensor numbers (2 bytes each), the tensors, the operations, the weights.
+Then the inputs and outputs as tensor numbers (2 bytes each), the tensors, the operations, the learn records (12 bytes each, section 11), the weights.
 
 | Bytes | A tensor (20) |
 |---|---|
@@ -169,6 +171,102 @@ The kernels have a portable version in `kernels.c`. `runtime/ez80/` replaces the
 
 `waggle/devices/ti84ce.toml`: free RAM, flash, clock, largest file, and for each operation `cycles = a + b · outputs + c · multiplications`, by dtype. The numbers come from the emulated processor (`runtime/ti84ce/bench`), and the file says when and how they were measured. `wg.device.report` prints a table and says what doesn't fit. Without measured numbers it says "estimate".
 
-## 9. Later
+## 9. Roadmap
 
-Training on the device itself (last layer, then forward-only), more machines (Cortex-M0, Game Boy, TI-83), mixture of experts from flash, an export from PyTorch, MLX as a faster engine for training.
+Training deeper than the last LINEAR layers (convolutions, forward-only rules such as Mezo), more machines (Cortex-M0, Game Boy, TI-83), mixture of experts from flash, an export from PyTorch, MLX as a faster engine for training.
+
+## 10. Promise: the same bytes on every machine
+
+`wgl_open` refuses a file with `WGL_E_RANGE` (12) unless every sum that any operation can form, for **any** input bytes, stays within ±(2^22 − 1) = ±4,194,303. The bound uses the weights in the file and 128 for every I8 activation (a caller may write −128):
+
+| Op | Bound that must hold, per output |
+|---|---|
+| LINEAR | `|b[o]| + 128 · Σ_i |W[o,i]|` |
+| CONV2D | `|b[o]| + 128 · Σ_{kh,kw,c} |W[o,kh,kw,c]|` |
+| DWCONV2D | `|b[c]| + 128 · Σ_{kh,kw} |W[c,kh,kw]|` |
+| EMBED_SUM | `t · max |table|` |
+| AVGPOOL2D | `size · size · 128` |
+| MATMUL, WSUM | `k · 128 · 128`, k = the length of the sum (so k ≤ 256) |
+
+ADD, MUL, LUT, SOFTMAX, REQUANT and the rest can't come near the limit. The Python check (`waggle.export.validate`) uses the same function, and the exporter uses it too: it never writes a file the runtime would refuse (it makes int8 weights coarser where needed, as before, and stops with a message for int4 and ternary). The clamp to 22 bits in `wgl_requant` stays as a second wall but no accepted file reaches it.
+
+## 11. Learning on the device
+
+A program may name up to 8 LINEAR operations as **trainable**. They must form the end of the network: the last one's output is the logits (the program output, or ARGMAX's input), and each one's input is the previous one's output (only the RELU flag in between). A trainable LINEAR has I8 weights `[out, n]`, a 1-D I8 input `[n]` and an I24 bias. The exporter makes them so.
+
+**In the file.** Header bytes 30 and 31 were 0. Byte 30 is now `n_learn` (0 to 8; 0 is an ordinary file, so every older file stays valid), byte 31 stays 0. The learn records sit between the operations and the weights, 12 bytes each, in operation order:
+
+| Bytes | A learn record (12) |
+|---|---|
+| 2 | the operation (a LINEAR) |
+| 2 | exp table: a U8 `[256]` weights tensor for the last record, 0xFFFF for the others. `table[0]` must be > 0 |
+| 1, 1 | `w_mult` 1–255, `w_shift` 1–15: the step for the weights |
+| 1, 1 | `b_mult` 1–255, `b_shift` 1–15: the step for the bias |
+| 1, 1 | `back_mult` 1–255, `back_shift` 1–22: the gradient handed to the record before. Both 0 in the first record |
+| 2 | 0 |
+
+`wgl_open` also checks: records in increasing operation order; the chain rule above; `out ≤ 256` for every record that hands a gradient back (so `Σ_o W·g` stays within 22 bits); and that **no operation after a trainable one writes into the bytes of its input or output**, because learning reads them after the run. The exporter's memory planner keeps those tensors alive to the end.
+
+**Learn memory** (the caller provides it, `wgl_learn_memory(m)` bytes, nothing aligned, numbers low byte first):
+
+```
+steps    u32   learning steps taken
+skipped  u32   rows left as they were, because the new row would have broken section 10
+then for each record, in order:
+  W   i8  [out, n]   the weights the forward pass uses:  W = (M + 128) >> 8
+  M   i16 [out, n]   the master weights, within ±32,639, so W stays within ±127
+  B   i24 [out]      the bias, within ±8,388,607
+  G   i8  [out]      scratch: the last gradient
+```
+
+While learning is attached, the trainable LINEARs read `W` and `B` from this block instead of the file. The block is self-contained: save it (for example into an AppVar) and give it back later with `wgl_learn_resume`, which checks all of it first.
+
+**One step**, `wgl_learn(m, target)`, after a successful `wgl_run` (else `WGL_E_LEARN`; `target` ≥ number of logits gives `WGL_E_ID`). All divisions round down, `>>` is an arithmetic shift (rounds down), `clamp(v, lo, hi)`.
+
+1. *Gradient of softmax cross-entropy at the logits* `z` (I8, or I16 if WIDE), with the last record's table `e`:
+   `top = max z`, `u_j = e[min(255, top − z_j)]`, `S = Σ u_j`, `p_j = (u_j · 127 + S / 2) / S`, `g_j = p_j − (j == target ? 127 : 0)`. So `g` is I8, within ±127.
+2. *Back through the chain*, from the last record to the second, with **the weights before this step**: `h_i = Σ_o W[o,i] · g[o]`, then `g'_i = clamp((h_i · back_mult + (1 << (back_shift − 1))) >> back_shift, −127, 127)` with the record's own `back_mult/back_shift`, and `g'_i = 0` where the LINEAR before has the RELU flag and its output `y_i == 0`. Store each record's `g` in its `G`.
+3. *Update* every record, rows `o` in order. With `x` its input:
+   `M'[o,i] = clamp(M[o,i] − ((g[o] · x_i · w_mult + (1 << (w_shift − 1))) >> w_shift), −32639, 32639)`, `W'[o,i] = (M'[o,i] + 128) >> 8`,
+   `B'[o] = clamp(B[o] − ((g[o] · b_mult + (1 << (b_shift − 1))) >> b_shift), −8388607, 8388607)`.
+   If the new row breaks the LINEAR bound of section 10, the row keeps `W`, `M` and `B` and `skipped` grows by one. Otherwise the row takes the new values.
+4. `steps` grows by one. The activations are now stale: the next `wgl_learn` needs a new `wgl_run`.
+
+Every product here fits in 24 bits (`127 · 127 · 255 + 2^14 < 2^23`), and `h` fits 22 bits because `out ≤ 256`, so the eZ80 computes it in its own size.
+
+**C.**
+
+```c
+uint32_t wgl_learn_memory(const wgl_model_t *m);         /* 0: nothing to learn */
+uint8_t  wgl_learn_start(wgl_model_t *m, uint8_t *mem);  /* weights from the file into mem; from now on the model uses them */
+uint8_t  wgl_learn_resume(wgl_model_t *m, uint8_t *mem); /* mem holds a block saved before: checked, then used */
+uint8_t  wgl_learn(wgl_model_t *m, uint8_t target);      /* one step, as above. 0 or a reason */
+```
+
+`WGL_E_LEARN` (13): the learn records, the learn memory or the order of calls is wrong.
+
+**Python.** The exporter turns a float learning rate into the integer steps:
+
+```python
+program = wg.export.compile(small, example=x[:1], argmax=True,
+                            learn=wg.export.Learn(["head"], lr=0.05))   # names of nn.Linear layers
+twin = wg.interp.Interpreter(program)
+twin.learn_start()
+for x, y in new_data:
+    twin.run(x); twin.learn(y)          # exactly what wgl_learn will do, byte for byte
+block = twin.learn_block()              # the same bytes as the C learn memory
+better = wg.export.with_learned(program, block)   # a new .wgl with the learned weights in it
+```
+
+With `s_x`, `s_w` the scales of a record's input and weights and `G` its gradient scale (1 for the last record; for the others it follows from `back_mult/back_shift`), the steps approximate float SGD: `w_mult / 2^w_shift ≈ lr · 256 · G · s_x / (127 · s_w)` and `b_mult / 2^b_shift ≈ lr · G / (127 · s_x · s_w)`. A rate that can't be written this way is an `ExportError` with the numbers.
+
+## 12. Targets
+
+| Target | Where | Status is written in the target's README |
+|---|---|---|
+| Any computer | `runtime/` + `runtime/host.py` | the reference C build, tested against Python on every change |
+| TI-84 Plus CE (eZ80, 48 MHz, 24-bit) | `targets/ti84ce/` | built with the CE C toolchain; tested on the emulated processor with a stub ROM (no TI code) |
+
+`targets/ti84ce/` holds the bare-metal harness (boot code, linker script, a `main` that runs a model placed in flash), the Python driver that builds it and runs it in `cemu-headless`, and a calculator program that runs a model from an AppVar. `waggle.export.ti.to_8xv` writes the AppVar (at most 65,505 bytes of data). The toolchain and emulator are not in the repo: `WAGGLE_CEDEV` and `WAGGLE_CEMU` point to them, and tests that need them are skipped without them.
+
+Porting to another machine needs: a C99 compiler, `<stdint.h>` with `int32_t`, and the memory `wgl_memory()` (+ `wgl_learn_memory()`) asks for. Define `WGL_SUM24` where `int24_t` exists. Nothing else.
