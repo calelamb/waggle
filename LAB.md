@@ -82,3 +82,13 @@ Kill criterion: the bound costs more.
 Result:
 Surprise:
 Next:
+
+### W-009  Assembly dot products are an order of magnitude faster     status: proposed
+Claim:          eZ80 assembly for `wgl_dot_i8` needs at most 60 cycles per multiply-add on the emulated eZ80 (the portable C build measured about 650, stream B, 22 Dec), and gives the same bytes on every random program.
+Why it might be true: `mlt` multiplies 8 × 8 bits in hardware; a loop of two loads, a sign fix, a multiply and a 24-bit add is about 30-50 cycles. The C build calls a library routine for every product.
+Prediction:     Claude p=0.60 for ≤ 60 cycles; p=0.80 for at least 10× faster than C; p=0.40 that int4 gets within 1.5× of int8 (unpacking nibbles costs).
+Cheapest test:  the stream B harness with the assembly kernels linked in place of the C ones; single-LINEAR programs of several sizes. An afternoon.
+Kill criterion: less than 5× faster.
+Result:
+Surprise:
+Next:
