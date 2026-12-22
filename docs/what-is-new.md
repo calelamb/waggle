@@ -8,7 +8,7 @@ How well a source was read: **[R]** abstract or README read. **[S]** only the se
 
 ## 0. What Waggle 0.1 claims
 
-Every part of Waggle exists somewhere else. What we have not found is all of them in one small framework, and two of them done this way.
+Every part of Waggle exists somewhere else. What we have not found is all of them in one small framework, and four of them done this way.
 
 | Part | Who did it before | What Waggle adds |
 |---|---|---|
@@ -18,7 +18,12 @@ Every part of Waggle exists somewhere else. What we have not found is all of the
 | Training in whole numbers on a microcontroller | [Tin-Tin](https://arxiv.org/abs/2504.09405) (2025) [S], [TI's integer on-device training](https://software-dl.ti.com/C2000/esd/mcu_ai/user_guide/integer_ondevice_training/overview.html) (NITI-based) [S], [PocketNN](https://arxiv.org/abs/2201.02863) [S], [On-Device Training Under 256KB](https://arxiv.org/abs/2206.15472) [S], [fully quantized training on Cortex-M](https://arxiv.org/abs/2407.10734) [S]. On this calculator: [SignalML-CE](https://github.com/lunarcit0/SignalML-TI84CE) trains there [R] | Last LINEAR layers only, with a **Python twin that predicts every learning step on the device byte for byte**, so a year of learning on the device can be replayed on a laptop. We found no other framework that promises this (believed) |
 | A bound on weights so that sums can't overflow | [A2Q](https://arxiv.org/abs/2308.13504) and [A2Q+](https://arxiv.org/abs/2401.10432) constrain the L1 norm while training [S] | The **device itself** proves the bound from the file at load, for any input, and **keeps it true through every learning step** (a step that would break it is not taken). We found no other runtime that does this (believed) |
 
-The last two rows are the claims. Both are "believed", not "measured": a search can't measure absence.
+| Proving what a quantized network does on every input in a set | Bit-precise verification of quantized networks is research: SMT over bit vectors ([Giacobbe et al. 2020](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7480702/)) [S], [Henzinger, Lechner and Žikelić 2021](https://arxiv.org/abs/2012.08185), who show float verifiers are unsound here and the problem PSPACE-hard [S], integer linear programming ([Huang et al. 2023](https://arxiv.org/abs/2312.12679)) [S] | A verifier of the **runtime's own** integer semantics (tied to the 24-bit device by section 10), shipped in the toolchain that makes the file, with a **certificate a 30-line checker replays**. We found no deployment toolchain for tiny hardware that does this (believed) |
+| Learning receipts and a guard | Not searched beyond the integer-training work above | A CRC chain over what was learned, checkable against a log; a guard that keeps a batch only if kept examples don't get worse. Built and tested; the guard as specified is too strict to be useful yet (LAB.md, W-011, W-018) |
+| Searching for the best model under a budget | [MCUNet](https://arxiv.org/abs/2007.10319) [S], [MicroNAS](https://arxiv.org/abs/2310.18384) [S], mixed-precision searches for MCUs [S] | Nothing new in the search. The table uses the twin's exact accuracy and measured cycles, no stand-ins |
+| Measuring a new chip | Per-operation latency tables measured on the target: [MicroNAS](https://arxiv.org/abs/2310.18384), [ChamNet](https://arxiv.org/abs/1812.08934) [S] | The same run checks every sample's output against the twin, so a chip whose runtime differs gets a bug report instead of a cost model (believed new) |
+
+The claims are the rows marked "believed". None is "measured": a search can't measure absence.
 
 ## 1. The four points of the first design are not new
 
