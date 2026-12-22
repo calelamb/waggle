@@ -215,6 +215,12 @@ class Command(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("2 proved, 0 refuted, 0 unknown", text)
 
+    def test_flips(self) -> None:
+        np.save(self.rows, np.array([100, -100]))
+        code, text = self.run_command("--around", self.rows, "--flips", "0", "--low", "-100", "--high", "100")
+        self.assertEqual(code, 0, text)
+        self.assertIn("1 proved", text)
+
     def test_refuted_keeps_the_counterexamples(self) -> None:
         saved = str(self.folder / "cx.npy")
         code, text = self.run_command("--all", "--range", "0", "0")

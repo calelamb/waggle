@@ -132,9 +132,7 @@ TRANSFER: dict[Op, Callable[[Operation, list[Interval]], Interval]] = {
 
 def _operation(op: Operation, x: list[Interval]) -> Interval:
     if op.code in (Op.EMBED, Op.EMBED_SUM):
-        largest, rows = int(x[0][1].max()), len(x[1][0])
-        if largest >= rows:    # the device would stop with WGL_E_ID instead of answering
-            check_ids(largest, rows)
+        check_ids(int(x[0][1].max()), len(x[1][0]))    # the device would stop, not answer
     if all(np.array_equal(low, high) for low, high in x):
         values = interp.KERNELS[op.code](op, [low for low, _ in x])
         return values, values

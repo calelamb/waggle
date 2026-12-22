@@ -15,9 +15,10 @@ from waggle.export import FormatError, load
 from waggle.export.graph import Program
 from waggle.interp import quantize_input
 
+from .batch import run_batch
+from .bounds import class_tensor
 from .domains import Box, Points
-from .problem import Problem
-from .properties import Class, Never, Property, Range, Where
+from .properties import Class, Never, Property, Range
 from .search import Verdict, prove
 
 SHOWN = 3    # counterexamples printed
@@ -50,7 +51,7 @@ def _given_property(args: argparse.Namespace) -> Property | None:
 
 def own_answer(program: Program, row: np.ndarray) -> int:
     """The class the model itself gives for one input."""
-    _, logits = Problem(program, Points(row[None]), Where(bool), "fresh").run([row[None]])
+    logits = run_batch(program, [row[None]], [], [class_tensor(program)], 1)[0]
     return int(logits[0].argmax())
 
 
