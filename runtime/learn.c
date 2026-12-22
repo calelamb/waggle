@@ -10,6 +10,7 @@
 #include "wgl_internal.h"
 
 #define WGL_MASTER_LIMIT 32639L
+#define WGL_MASTER_LIMIT24 ((wgl_sum_t)32639)
 #define WGL_BIAS_LIMIT 8388607L
 
 /* One record with its operation and its places in the learn memory. */
@@ -202,45 +203,74 @@ static void wgl_gradient(const wgl_model_t *m, const wgl_layer_t *l, uint8_t tar
     }
 }
 
-/* Step 2: the gradient at the input of `l`, scaled into G of the record `before` it. */
+/* (a + half) >> shift in wgl_sum_t, 24 bits on the eZ80. Every number of one weight's update fits: |g| <= 127,
+ * |x| <= 128 and w_mult <= 255, so |g * x * w_mult| <= 4,145,280 < 2^23 (LAB.md, W-023). */
+static wgl_sum_t wgl_round_shift24(wgl_sum_t a, uint8_t shift)
+{
+    a += (wgl_sum_t)1 << (shift - 1);
+    return a < 0 ? ~(~a >> shift) : a >> shift;
+}
+
+/* Step 2: the gradient at the input of `l`, scaled into G of the record `before` it. A record that hands a
+ * gradient back has at most 256 outputs, so the sum h stays within 128 * 127 * 256 < 2^23. */
 static void wgl_back(const wgl_model_t *m, const wgl_layer_t *l, const wgl_layer_t *before)
 {
     const uint8_t *y = wgl_data(m, before->op.out);
     bool relu = (before->op.flags & WGL_RELU) != 0;
     uint32_t i, o;
     for (i = 0; i < l->n; i++) {
-        int32_t h = 0, g;
-        for (o = 0; o < l->out; o++)
-            h += (int32_t)(int8_t)l->w[o * l->n + i] * (int8_t)l->g[o];
-        g = wgl_clamp(wgl_round_shift(h * l->r.back_mult, l->r.back_shift), 127);
+        wgl_sum_t h = 0;
+        int32_t g;
+        const uint8_t *w = l->w + i;
+        for (o = 0; o < l->out; o++, w += l->n)
+            if (l->g[o] != 0) /* most are 0 (LAB.md, W-024) */
+                h += (wgl_sum_t)(int8_t)*w * (int8_t)l->g[o];
+        g = wgl_clamp(wgl_round_shift((int32_t)h * l->r.back_mult, l->r.back_shift), 127);
         before->g[i] = (uint8_t)(relu && y[i] == 0 ? 0 : g);
     }
 }
 
-/* The new master weight of place `at`, for the gradient g and the input x. */
-static int32_t wgl_new_master(const wgl_layer_t *l, uint32_t at, int32_t g, int8_t x)
+/* The new master weight from the old one at mw, for g * w_mult (gw) and the input x. */
+static wgl_sum_t wgl_new_master(const uint8_t *mw, wgl_sum_t gw, int8_t x, uint8_t shift)
 {
-    int32_t change = wgl_round_shift(g * x * (int32_t)l->r.w_mult, l->r.w_shift);
-    return wgl_clamp(wgl_rd16s(l->mw + 2 * at) - change, WGL_MASTER_LIMIT);
+    wgl_sum_t m = (wgl_sum_t)(int16_t)(uint16_t)(mw[0] | (uint16_t)mw[1] << 8);
+    m -= wgl_round_shift24(gw * x, shift);
+    return m < -WGL_MASTER_LIMIT24 ? -WGL_MASTER_LIMIT24 : m > WGL_MASTER_LIMIT24 ? WGL_MASTER_LIMIT24 : m;
 }
 
-/* Step 3, one row: first try it, then write it, unless it would break section 10. */
+/* Step 3, one row: first try it, then write it, unless it would break section 10. All in 24 bits but the bias:
+ * the 32-bit arithmetic the eZ80 does in software cost 16,000 cycles a weight (LAB.md, W-006).
+ *
+ * Nothing changes where g or x is 0: the change rounds to 0, so the master weight, the weight and the bias stay
+ * as they are. A row with g = 0 is left at once. It fits, as every row of the learn memory does (wgl_open or
+ * wgl_learn_resume proved it, and every step since checked it), so the full computation would also have kept
+ * it, byte for byte. In example 04, 89% of the products are 0 (LAB.md, W-024). */
 static bool wgl_update_row(const wgl_layer_t *l, const int8_t *x, uint32_t o)
 {
     int32_t g = (int8_t)l->g[o];
-    int32_t bias = wgl_clamp(wgl_rd24s(l->b + 3 * o) - wgl_round_shift(g * l->r.b_mult, l->r.b_shift),
+    int32_t bias;
+    if (g == 0)
+        return true;
+    bias = wgl_clamp(wgl_rd24s(l->b + 3 * o) - wgl_round_shift(g * l->r.b_mult, l->r.b_shift),
                              WGL_BIAS_LIMIT);
-    uint32_t first = o * l->n, size = 0, i;
-    for (i = 0; i < l->n; i++) {
-        int32_t weight = wgl_round_shift(wgl_new_master(l, first + i, g, x[i]), 8);
-        size += (uint32_t)(weight < 0 ? -weight : weight);
+    wgl_sum_t gw = (wgl_sum_t)g * l->r.w_mult;
+    uint8_t shift = l->r.w_shift;
+    uint8_t *w = l->w + o * l->n, *mw = l->mw + 2 * o * l->n;
+    wgl_count_t n = (wgl_count_t)l->n, size = 0, i;
+    for (i = 0; i < n; i++) {
+        wgl_sum_t weight = x[i] == 0 ? (int8_t)w[i] : wgl_round_shift24(wgl_new_master(mw + 2 * i, gw, x[i], shift), 8);
+        size += (wgl_count_t)(weight < 0 ? -weight : weight);
     }
     if (!wgl_row_fits(size, bias))
         return false;
-    for (i = 0; i < l->n; i++) {
-        int32_t master = wgl_new_master(l, first + i, g, x[i]);
-        wgl_wr16(l->mw + 2 * (first + i), master);
-        l->w[first + i] = (uint8_t)wgl_round_shift(master, 8);
+    for (i = 0; i < n; i++) {
+        wgl_sum_t master;
+        if (x[i] == 0)
+            continue;
+        master = wgl_new_master(mw + 2 * i, gw, x[i], shift);
+        mw[2 * i] = (uint8_t)master;
+        mw[2 * i + 1] = (uint8_t)((unsigned int)master >> 8);
+        w[i] = (uint8_t)wgl_round_shift24(master, 8);
     }
     wgl_wr24(l->b + 3 * o, bias);
     return true;

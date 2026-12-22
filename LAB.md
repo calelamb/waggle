@@ -243,6 +243,26 @@ Result:
 Surprise:
 Next:
 
+### W-025  The CRC can be done in bytes                                status: proposed
+Claim:          A CRC-32 that keeps its state as four bytes and looks up four 256-byte tables (1 KB) costs under 400 cycles a byte on the emulated eZ80, against 2,673 now, and gives zlib's CRC for every input.
+Why it might be true: one step is then four 8-bit table reads and four XORs, which the eZ80 does natively; now each byte takes two 32-bit shifts and XORs that it does in software.
+Prediction:     Claude p=0.55.
+Cheapest test:  write it, compare with zlib.crc32 on random data on the host, run ez80_quick_costs.py. An hour.
+Kill criterion: 400 cycles a byte or more, or any CRC that differs.
+Result:
+Surprise:
+Next:
+
+### W-026  An assembly update makes learning cost about what a forward pass costs      status: proposed
+Claim:          With the per-weight update of `wgl_learn` in eZ80 assembly (one pass that keeps the new master weight in registers, the shift unrolled), a two-layer step of example 04 costs under 2 times one forward pass of the model, with the same bytes.
+Why it might be true: after W-023 and W-024 a step costs 6.0 M cycles, most of it in the C loop's calls to software multiply and shift routines; the forward pass already uses assembly and runs at about 130 cycles a product.
+Prediction:     Claude p=0.10. The long shot: the check-then-write rule needs two passes over every row that changes, and the C loop's overhead outside the arithmetic is unmeasured.
+Cheapest test:  the per-weight part only, in assembly beside runtime/ez80/*.s, against tests/test_ez80_learn.py and ez80_quick_costs.py. A day.
+Kill criterion: 2 times the forward pass or more, or any byte different.
+Result:
+Surprise:
+Next:
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
