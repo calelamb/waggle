@@ -32,6 +32,9 @@ from waggle.targets import ti84ce  # noqa: E402
 from waggle.targets._ti84ce_jobs import execute_raw  # noqa: E402
 from waggle.tensor import Tensor as Float  # noqa: E402
 
+# The rate the cards up to W-028 were measured with; example 04 now uses 0.01 (W-029).
+RATE_THEN = 0.05
+
 CLOCK = 48_000_000
 TERMS = 256                      # inputs of the LINEAR whose weights fill the files that are opened
 PROFILED = 100                   # forward passes behind the cost of one LINEAR
@@ -55,7 +58,7 @@ def example_04():
     stream = EXAMPLE["with_rehearsal"](mine, data.digits(100, seed=4).arrays)
 
     def program(layers: list) -> Program:
-        return compile(small, Float(train.arrays[0][:1]), learn=Learn(layers, lr=EXAMPLE["RATE"]))
+        return compile(small, Float(train.arrays[0][:1]), learn=Learn(layers, lr=RATE_THEN))
 
     return program, stream
 

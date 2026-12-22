@@ -60,4 +60,4 @@ All streams (A to I) are merged; a review of everything after the first wave fou
 
 Since then: 24-bit sums, skipping zero products and a CRC in bytes made learning 8.4 times faster and opening 9 times faster on the eZ80 (W-023 to W-025).
 
-Next, in order: assembly for the learning update (W-026); the rest of `wgl_open` for files that learn (now its largest part); the per-operation overhead on the eZ80 (W-022); a guard with stated slack (W-019); a real microcontroller through `waggle probe`; a run on a physical calculator.
+Next, in order: assembly for the learning update (W-026); the rest of `wgl_open` for files that learn (now its largest part); the per-operation overhead on the eZ80 (W-022); a real microcontroller through `waggle probe`; a run on a physical calculator.

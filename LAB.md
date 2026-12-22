@@ -183,15 +183,15 @@ Result:         Refuted on both seeds (experiments/guard_per_pass.py, M3 Max, 3.
 Surprise:       The guard was right. On a set it is never trained on, the guard score falls as far as the held-out printed digits do (10 and 7 points), so it measures forgetting faithfully, and every pass forgets. W-011 and W-018 together say the problem is the learning rule (both layers at lr 0.05 overwrite the printed font), not the guard. A strict guard turns that into "learn nothing".
 Next:           Make the trade-off a dial: a guard that accepts a pass if the kept score drops by at most a stated number of examples (a slack argument), so "learn my hand, lose at most 2 points of print" is a sentence the device can keep. Separately, lower the first layer's rate. Card W-019.
 
-### W-019  A guard with stated slack learns and keeps its word  status: proposed
+### W-019  A guard with stated slack learns and keeps its word  status: refuted
 Claim:          With a slack argument added to the guard (accept a pass if the unrehearsed kept score drops by at most s examples) and s = 2 of 100, example 04's stream accepts at least 1 of 3 passes on both seeds, gains at least 15 points on your hand, and loses at most 3 points of held-out printed digits.
 Why it might be true: the guard set tracks held-out printed within about 3 points (W-018); the first pass may cost less than later ones, because the hand is new and the font is still intact.
 Prediction:     Claude p=0.20. Against it: W-018 shows unguarded passes cost 7 to 10 points, so a 2-point slack may refuse every pass; a lower rate on the first layer may be needed too.
 Cheapest test:  a slack sweep in experiments/guard_per_pass.py, done in Python first (the twin), and in C only if it pays. An hour.
 Kill criterion: no pass accepted at s = 2, or the printed loss over 3 points.
-Result:
-Surprise:
-Next:
+Result:         Refuted. Simulated on the twin (`experiments/guard_slack.py`, 8 s): with s = 2, 0 of 3 passes accepted on both seeds. Seed 0 accepts all 3 only from s = 8 (your hand 0.458 -> 0.772, printed held-out 0.937 -> 0.853); seed 1 accepts none even at s = 12. No C was written.
+Surprise:       The forgetting comes early and then partly reverses. Guard set after 50, 100 and 200 examples of the first pass and after each pass: seed 0: 92 -> 89, 88, 86 | 85, 84, 82; seed 1: 96 -> 85, 87, 93 | 83, 87, 89 (printed held-out 0.943 -> 0.837, 0.900, 0.920). A guard that judges each pass against where it started refuses the first dip, and nothing later gets a chance. As in W-011, a greedy guard can't follow a path that gets worse before it gets better.
+Next:           The learning rule, not the guard: W-028.
 
 ### W-020  The bimodal laptop times are two kinds of core       status: refuted
 Claim:          Run under `taskpolicy -c background` (efficiency cores only on Apple silicon), the probe, the table it gives and the three model timings of W-017 are steady (over 30 launches of next letter, slowest/fastest under 1.15) and all three predictions fall within 25%.
@@ -273,6 +273,36 @@ Result:         Refuted, narrowly: 2.19 M -> 0.58 M cycles (3.8 times fewer), no
 Surprise:       The rest is still about 0.33 M above a file that doesn't learn, in the other checks of section 11 (wgl_kept reads every later operation and tensor once per record). Not measured apart.
 Next:           Nothing for now: 12 ms once at start is not worth a card.
 
+### W-028  Learning only the last layer keeps the print                  status: refuted
+Claim:          In example 04's stream, learning only the last LINEAR (the hidden layer stays as compiled) keeps held-out printed accuracy within 3 points of where it started and still gains at least 15 points on your hand, on both seeds.
+Why it might be true: the printed digits depend on the hidden features; if those stay fixed, only the 10 output rows move, and they are rehearsed on printed digits. The emulator run of W-006 already showed the last layer alone takes the hand from 0.450 to 0.682 on seed 0.
+Prediction:     Claude p=0.35. Against it: the output rows alone are where the classes are separated, so moving them for a new hand may cost the print as much as moving both layers did.
+Cheapest test:  the twin, both seeds, layers ["2"] against ["0", "2"]. Minutes.
+Kill criterion: printed held-out falls more than 3 points, or the hand gains under 15, on either seed.
+Result:         Refuted, in the direction the card's own doubt gave (`experiments/last_layer_only.py`, the twin). Seed 0: both layers hand +31.4, printed -8.3; last layer hand +23.2, printed -9.7. Seed 1: both +37.2 and -2.3; last +26.6 and -4.7. The last layer alone forgets more print and learns less of the hand.
+Surprise:       Keeping the hidden features fixed doesn't protect the print at all; the forgetting is in the output rows, and with fewer weights moving, each moves further for the same gradient.
+Next:           The stream and the rate, not the layers: W-029.
+
+### W-029  The laptop can choose settings for on-device learning that keep the print      status: confirmed
+Claim:          Among 9 settings (printed rehearsal of 1 per 2, 1 per 1 or 2 per 1 of your digits; rate 0.05, 0.02 or 0.01; both layers), at least one keeps held-out printed accuracy within 3 points of where it started and gains at least 15 points on your hand, on both seeds.
+Why it might be true: seed 1 already loses only 2.3 points with the defaults (W-028); more rehearsal pulls the output rows back towards the print, and a lower rate moves them less per example while 3 passes still add up.
+Prediction:     Claude p=0.55.
+Cheapest test:  the twin, 9 settings x 2 seeds, 3 passes each. Minutes. The twin is byte-exact, so a setting chosen this way does on the device what it did here, for the same stream.
+Kill criterion: no setting meets both bounds on both seeds.
+Result:         Confirmed (`experiments/learning_settings.py`, the twin, 14 s). Rate 0.01 passes on both seeds at all three rehearsal shares; with the default share (1 printed per 2 of yours): seed 0 hand +25.4, printed -2.3; seed 1 hand +21.0, printed -1.3. Nothing at 0.05 or 0.02 passes on seed 0 (printed -3.3 at best). Reproduced on two seeds the sweep never saw: rate 0.01 hand +21.4 and +19.6, printed +0.0 and +0.3; rate 0.05 printed -6.7 and -5.0. Example 04 now uses 0.01, with a --rate flag.
+Surprise:       The rate is the whole lever; the rehearsal share barely matters (at most 1.6 points of print at a fixed rate). And the hand costs little: 0.05 -> 0.01 gives up about 6 to 16 points on the hand and saves 3 to 7 points of print. The default 0.05 was chosen early by eye, on accuracy on the hand alone: a convention, not an experiment.
+Next:           W-030: whether the guard, strict as specified, works at the new rate.
+
+### W-030  At a rate that forgets little, the strict guard learns      status: refuted
+Claim:          With example 04 at rate 0.01, `--guard` (batches of 20; a batch is kept only if the 100 kept printed digits are not worse) accepts at least half of its batches and ends within 5 points of unguarded learning on your hand.
+Why it might be true: at 0.05 the guard refused 43 of 45 batches because every batch cost the print a little (W-011); at 0.01 a whole stream costs the print 0 to 2 points (W-029), so many batches should cost nothing.
+Prediction:     Claude p=0.35. Against it: the kept set is scored to the example, and a batch of 20 at any rate can turn one kept digit; one is enough to refuse.
+Cheapest test:  python examples/04_learning_on_device.py --guard, then the same with --rate 0.05 for the baseline. Seconds.
+Kill criterion: under half the batches accepted, or more than 5 points behind unguarded on your hand.
+Result:         Refuted. At rate 0.01 the guard refused 28 of 45 batches (accepted 17, under half) and ended at 0.540 on your hand against 0.712 unguarded, 17 points behind. Printed held-out ended at 0.913 either way. At 0.05 for comparison: 43 of 45 refused, your hand 0.458 -> 0.436, printed 0.937 -> 0.860. C and the twin the same after every call.
+Surprise:       At a rate that forgets little the guard protects nothing (the same 0.913 on print) and only costs the hand. At 0.05 it was worse than useless: the two batches it kept made the hand worse and the print fell 7.7 points while its own kept set never got worse, the overfitting W-011 found.
+Next:           The guard stays in the runtime, with its measured limits in the docs; protection comes from settings chosen on the twin (W-029). A guard whose kept set is never trained on, at rate 0.01, would be the fair test, if anyone needs a guard.
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
@@ -300,15 +330,19 @@ Next:           Nothing for now: 12 ms once at start is not worth a card.
 | W-023 | 0.40 | refuted (the proof 245 cycles a weight; learning 6,716) |
 | W-024 | 0.15 | refuted (3.2x, not 5x; the gate, 89% zeros, passed) |
 | W-025 | 0.55 | confirmed (332 cycles a byte) |
+| W-019 | 0.20 | refuted (no pass accepted at s = 2) |
 | W-027 | 0.75 | refuted (0.58 M cycles, not under 0.5 M) |
+| W-028 | 0.35 | refuted (the last layer alone forgets more) |
+| W-029 | 0.55 | confirmed (rate 0.01, reproduced on two more seeds) |
+| W-030 | 0.35 | refuted (17 of 45 accepted) |
 
-Twenty-four cards are settled: 8 confirmed, 16 refuted. The probabilities add up to 12.60, so Claude expected about 13 to come true and 8 did. Brier score 0.191 (always saying 0.5 would score 0.25).
+Twenty-eight cards are settled: 9 confirmed, 19 refuted. The probabilities add up to 14.05, so Claude expected about 14 to come true and 9 did. Brier score 0.181 (always saying 0.5 would score 0.25).
 
 | Claude's p | Cards | Came true |
 |---|---|---|
 | 0.70 to 0.90 | W-001, W-002, W-003, W-007, W-008, W-012, W-027 | 5 of 7 |
-| 0.50 to 0.60 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025 | 3 of 8 |
-| 0.40 to 0.45 | W-011, W-017, W-020, W-023 | 0 of 4 |
-| 0.10 to 0.25 | W-005, W-016, W-018, W-022, W-024 | 0 of 5 |
+| 0.50 to 0.60 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025, W-029 | 4 of 9 |
+| 0.35 to 0.45 | W-011, W-017, W-020, W-023, W-028, W-030 | 0 of 6 |
+| 0.10 to 0.25 | W-005, W-016, W-018, W-019, W-022, W-024 | 0 of 6 |
 
-The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 4 times in 20, at a mean prediction of 0.47. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 5), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.
+The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 5 times in 24, at a mean prediction of 0.45. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 6), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.

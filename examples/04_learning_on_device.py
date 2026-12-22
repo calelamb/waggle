@@ -40,7 +40,7 @@ YOUR_HAND = (
     "01110 10001 01010 00100 01010 10001 01110",
     "01110 10001 10001 01111 00001 00001 01110",
 )
-RATE = 0.05
+RATE = 0.01      # 0.05 learns the hand a little more and forgets 3 to 4 times as much print (LAB.md, W-029)
 PASSES = 3
 BATCH = 20      # examples of the stream in one guarded call
 
@@ -80,14 +80,14 @@ def accuracy(program, block: bytes | None, x: np.ndarray, y: np.ndarray) -> floa
     return float(np.mean([machine.run(row).argmax() == label for row, label in zip(x, y)]))
 
 
-def float_baseline(model: nn.Module, stream: tuple, test: tuple) -> float:
+def float_baseline(model: nn.Module, stream: tuple, test: tuple, rate: float = RATE) -> float:
     """The same layers, the same examples in the same order, learned with float SGD from the float weights.
 
     Only roughly what the integers should match: the device starts from the rounded weights.
     """
     copy = nn.Sequential(nn.Linear(35, model[0].weight.shape[0]), nn.ReLU(), nn.Linear(model[0].weight.shape[0], 10))
     copy.load_state_dict(model.state_dict())
-    sgd = optim.SGD(copy.parameters(), lr=RATE)
+    sgd = optim.SGD(copy.parameters(), lr=rate)
     for _ in range(PASSES):
         for x, label in zip(*stream):
             loss = nn.functional.cross_entropy(copy(Tensor(x[None])), Tensor(np.array([label])))
@@ -158,6 +158,7 @@ def learn_guarded(program, stream: tuple, kept: tuple) -> tuple[bytes, int | Non
 def main() -> None:
     parser = common.arguments(__doc__.splitlines()[0])
     parser.add_argument("--guard", action="store_true", help="learn in batches kept only if nothing is lost")
+    parser.add_argument("--rate", type=float, default=RATE, help=f"learning rate on the device (default {RATE})")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     wg.manual_seed(0)
@@ -167,7 +168,7 @@ def main() -> None:
     model = nn.Sequential(nn.Linear(35, 64), nn.ReLU(), nn.Linear(64, 10))
     common.fit(model, loader, nn.functional.cross_entropy, 3 if args.quick else 6, 1e-2)
     small = calibrate(prepare(model, weights="int8"), loader).eval()
-    program = compile(small, Tensor(train.arrays[0][:1]), learn=Learn(["0", "2"], lr=RATE))
+    program = compile(small, Tensor(train.arrays[0][:1]), learn=Learn(["0", "2"], lr=args.rate))
 
     mine, mine_test = handwritten(seen, seed=1), handwritten(500, seed=2)
     printed, kept = data.digits(300, seed=3).arrays, data.digits(100, seed=4).arrays
@@ -178,7 +179,7 @@ def main() -> None:
     else:
         block, checked, skipped = learn_on_device(program, stream)
     after = accuracy(program, block, *mine_test)
-    in_float = float_baseline(model, stream, mine_test)
+    in_float = float_baseline(model, stream, mine_test, args.rate)
 
     print(f"trained on the computer with printed digits; {seen} of your digits seen on the device, {PASSES} times each")
     print(f"your digits, accuracy before learning:   {before:.3f}")

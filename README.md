@@ -42,7 +42,7 @@ best.program.save_8xv("model.8xv", name="WGLMODEL")         # send it to the cal
 | What does it do on inputs I never tried? | `waggle prove`, `prove.prove` | All 65,536 inputs of a thermostat model proved in 0.03 s. A digits model that is 90% accurate turned out to change its answer for one flipped pixel on 7 of 10 test digits |
 | What is the best model for my chip and budget? | `fit.search` | Within the hand-picked digits model's 14.5 ms, the search found one 3 points more accurate on the test digits (0.8 on 3,000 held-out ones) and 8% faster, in 4 s |
 | My chip isn't listed. | `waggle probe make`, then `waggle probe read` | A port is two functions and a constant. The same run checks every sample against the twin: 750 of 750 bit-exact on a laptop |
-| It has to keep learning in the field. | `wgl_learn` on the device, `Interpreter.learn` on the laptop | The same learn memory in C and Python after every step of 10,000 random programs × 20 steps. A calculator learns a new handwriting, 0.458 → 0.772 |
+| It has to keep learning in the field. | `wgl_learn` on the device, `Interpreter.learn` on the laptop | The same learn memory in C and Python after every step of 10,000 random programs × 20 steps. A calculator learns a new handwriting, 0.458 → 0.712, and keeps the printed digits it was trained on, 0.937 → 0.913 |
 
 ## What only Waggle does
 
@@ -57,9 +57,9 @@ The budget search is not new: [MCUNet](https://arxiv.org/abs/2007.10319) and oth
 
 ## What didn't work
 
-We write a prediction with a probability before each experiment ([LAB.md](LAB.md)). Of 23 settled, 15 failed. Some that matter if you use Waggle:
+We write a prediction with a probability before each experiment ([LAB.md](LAB.md)). Of 28 settled, 19 failed. Some that matter if you use Waggle:
 
-- **The learning guard is honest, and as built it learns almost nothing.** `wgl_learn_guarded` keeps a batch only if kept examples don't get worse. Learning a new handwriting costs the printed font 7 to 10 points, so the guard refuses nearly everything (W-011, W-018). A guard with a stated slack is next (W-019).
+- **The learning guard doesn't earn its place.** `wgl_learn_guarded` keeps a batch only if kept examples don't get worse. At the first learning rate, 0.05, learning cost the printed font 7 to 10 points and the guard refused nearly everything; a slack didn't help, because the loss comes early and is later partly won back (W-011, W-018, W-019). What worked was choosing the rate on the laptop: at 0.01 the twin showed the hand still learned (+20 to +25 points) and the print stayed within 2.3 points on four seeds, and the device learns those same bytes (W-029). At that rate the guard protects nothing and costs 17 points on the hand (W-030).
 - **Accuracy hides fragility.** The 90%-accurate digits model keeps its answer under every single-pixel flip for only 29% of test digits (W-014). Prove before you trust.
 - **The products are fast now; the bookkeeping isn't.** The eZ80 assembly made a multiply-add 5 to 15 times cheaper, but a LINEAR still spends about 100,000 cycles before its first product. Small models are mostly overhead (W-022).
 - **The first eZ80 learning and loading code was slow.** A learning step cost 16,000 cycles per weight and the load-time proof 2,500 per int8 weight, 40 to 80 times more than predicted (W-006, W-007): 32-bit arithmetic that the 24-bit chip does in software. 24-bit sums, skipping products that are 0 and a CRC done in bytes made learning 8.4 times faster and opening 9 times faster, with the same bytes (W-023 to W-025). Learning is still about 5 times the cost of a forward pass; assembly for the update is the next card (W-026).
@@ -92,7 +92,7 @@ All measured, and each row says where. Training and Python numbers are from an A
 | Same learning on the eZ80 as in Python | 2,000 programs × 10 steps and 500 guarded calls, 0 differences; all 900 steps of example 04 | `tests/test_ez80_learn.py`, `experiments/ez80_learning_and_open.py` |
 | One learning step on the eZ80, example 04 | 28 ms for the last layer, 115 ms for both layers (the whole 900-step stream in 124 s); was 209 ms and 966 ms before 24-bit arithmetic and skipping zero products | `experiments/ez80_learning_and_open.py`, LAB W-006, W-023, W-024 |
 | Opening a file on the eZ80 (CRC and the proof) | 18 ms for 1 KB of int8 weights, 130 ms for 10 KB, 1.25 s for 100 KB; was 9 times slower with 32-bit arithmetic | the same, LAB W-007, W-008, W-023, W-025 |
-| Learning a new handwriting on the device | 0.458 → 0.772 on the new hand (float SGD: 0.790); printed digits 0.937 → 0.853 | `examples/04_learning_on_device.py` |
+| Learning a new handwriting on the device | 0.458 → 0.712 on the new hand (float SGD: 0.710); printed digits 0.937 → 0.913, at a learning rate chosen on the laptop | `examples/04_learning_on_device.py`, LAB W-029 |
 | Integer learning against float SGD | never more than 1.2 points behind in 30 settings | `experiments/learning_int_vs_float.py` |
 | Proving a property over every input of a 2-input int8 model | 65,536 inputs in 0.03 s | `examples/05_prove_a_thermostat.py` |
 | Digits model, proved safe from any 1 / any 2 flipped pixels | 88 / 6 of 300 test digits | `experiments/prove_digits_flips.py` |
@@ -138,7 +138,7 @@ A new chip needs a C99 compiler and the memory `wgl_memory()` asks for; `waggle 
 
 Version 0.1, December 2026.
 - **Tested:** the Python side, the compiler, the C runtime, learning and the proofs are checked against each other on every change. The TI-84 Plus CE target is tested in a cycle-accurate emulator with a stub ROM (no TI code).
-- **Next:** assembly for the learning update on the eZ80 (W-026), cutting the per-operation overhead, a learning guard with stated slack, a real microcontroller through `waggle probe`, and a run on a physical calculator.
+- **Next:** assembly for the learning update on the eZ80 (W-026), cutting the per-operation overhead, a real microcontroller through `waggle probe`, and a run on a physical calculator.
 
 Waggle grew out of the [Pico lab](https://github.com/calelamb/Pico), which builds TI Copilot and CalcCode for the TI-84 Plus CE.
 

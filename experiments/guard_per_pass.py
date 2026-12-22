@@ -26,6 +26,9 @@ from waggle.export import Learn, compile, pack  # noqa: E402
 from waggle.quant import calibrate, prepare  # noqa: E402
 from waggle.tensor import Tensor  # noqa: E402
 
+# The rate the cards up to W-028 were measured with; example 04 now uses 0.01 (W-029).
+RATE_THEN = 0.05
+
 
 def trained(seed: int):
     wg.manual_seed(seed)
@@ -34,7 +37,7 @@ def trained(seed: int):
     model = nn.Sequential(nn.Linear(35, 64), nn.ReLU(), nn.Linear(64, 10))
     E.common.fit(model, loader, nn.functional.cross_entropy, 6, 1e-2)
     small = calibrate(prepare(model, weights="int8"), loader).eval()
-    return compile(small, Tensor(train.arrays[0][:1]), learn=Learn(["0", "2"], lr=E.RATE))
+    return compile(small, Tensor(train.arrays[0][:1]), learn=Learn(["0", "2"], lr=RATE_THEN))
 
 
 def records(program, xs, ys) -> bytes:
