@@ -19,7 +19,7 @@ Sketches are in `sketches/`. A was chosen: B was too faint to see when small, an
 | `logo.svg`, `logo-dark.svg` | Mark and word, for light and dark pages |
 | `mark.svg`, `mark-mono.svg` | Mark alone, two colours or one |
 | `icon-16.svg`, `icon.txt` | 16 x 16 program icon; both hold the same pixels |
-| `social.svg` | 1280 x 640 GitHub preview (export to PNG before uploading) |
+| `social.svg`, `social.png` | 1280 x 640 GitHub preview; upload the PNG in the repository's Settings, under Social preview |
 
 ## Colours
 

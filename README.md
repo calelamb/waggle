@@ -1,4 +1,9 @@
-<p align="center"><img src="brand/logo.svg" alt="Waggle" width="360"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-dark.svg">
+    <img src="brand/logo.svg" alt="Waggle" width="360">
+  </picture>
+</p>
 
 <p align="center"><b>Machine learning for very small computers.</b><br>
 Train with an API that feels like PyTorch. Run in whole numbers on a 48 MHz graphing calculator,<br>
