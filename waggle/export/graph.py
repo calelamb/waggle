@@ -142,6 +142,12 @@ class Program:
     def save(self, path: str | Path) -> None:
         Path(path).write_bytes(self.to_bytes())
 
+    def save_8xv(self, path: str | Path, name: str) -> None:
+        """The .wgl as a TI-84 Plus CE AppVar called `name`, archived, ready to send to the calculator."""
+        from .ti import save_8xv
+
+        save_8xv(self, path, name)
+
 
 def _row_length(shape: tuple[int, ...], size: int) -> int:
     return size // shape[0] if len(shape) > 1 else size

@@ -186,9 +186,9 @@ Training deeper than the last LINEAR layers (convolutions, forward-only rules su
 | DWCONV2D | `|b[c]| + 128 · Σ_{kh,kw} |W[c,kh,kw]|` |
 | EMBED_SUM | `t · max |table|` |
 | AVGPOOL2D | `size · size · 128` |
-| MATMUL, WSUM | `k · 128 · 128`, k = the length of the sum (so k ≤ 256) |
+| MATMUL, WSUM | `k · 128 · 128`, k = the length of the sum (so k ≤ 255: 256 · 128 · 128 is 2^22, one past the limit) |
 
-ADD, MUL, LUT, SOFTMAX, REQUANT and the rest can't come near the limit. The Python check (`waggle.export.validate`) uses the same function, and the exporter uses it too: it never writes a file the runtime would refuse (it makes int8 weights coarser where needed, as before, and stops with a message for int4 and ternary). The clamp to 22 bits in `wgl_requant` stays as a second wall but no accepted file reaches it.
+ADD, MUL, LUT, SOFTMAX, REQUANT and the rest can't come near the limit. The weights, biases and embedding table of a bounded operation must be tensors of kind weights; otherwise nothing can be proved and the file is refused with `WGL_E_RANGE`. The Python check (`waggle.export.validate`) uses the same function, and the exporter uses it too: it never writes a file the runtime would refuse (it makes int8 weights coarser where needed, as before, and stops with a message for int4 and ternary). The clamp to 22 bits in `wgl_requant` stays as a second wall but no accepted file reaches it.
 
 ## 11. Learning on the device
 
@@ -205,7 +205,7 @@ A program may name up to 8 LINEAR operations as **trainable**. They must form th
 | 1, 1 | `back_mult` 1–255, `back_shift` 1–22: the gradient handed to the record before. Both 0 in the first record |
 | 2 | 0 |
 
-`wgl_open` also checks: records in increasing operation order; the chain rule above; `out ≤ 256` for every record that hands a gradient back (so `Σ_o W·g` stays within 22 bits); and that **no operation after a trainable one writes into the bytes of its input or output**, because learning reads them after the run. The exporter's memory planner keeps those tensors alive to the end.
+`wgl_open` also checks: records in increasing operation order; the chain rule above; `out ≤ 256` for every record that hands a gradient back (so `Σ_o W·g` stays within 22 bits); and that **no operation after a trainable one writes into the bytes of its input or output**, because learning reads them after the run. The exporter's memory planner keeps those tensors alive to the end. Also: a trainable weight may not be −128 (M could not stay within ±32,639); the last trainable LINEAR has no RELU flag; its output is a program output or the input of a later ARGMAX; each record reads the tensor the record before writes. All of these, and `n_learn` > 8, are `WGL_E_LEARN`. A byte 30 that does not match where the weights start is `WGL_E_HEADER`.
 
 **Learn memory** (the caller provides it, `wgl_learn_memory(m)` bytes, nothing aligned, numbers low byte first):
 
@@ -232,7 +232,7 @@ While learning is attached, the trainable LINEARs read `W` and `B` from this blo
    If the new row breaks the LINEAR bound of section 10, the row keeps `W`, `M` and `B` and `skipped` grows by one. Otherwise the row takes the new values.
 4. `steps` grows by one. The activations are now stale: the next `wgl_learn` needs a new `wgl_run`.
 
-Every product here fits in 24 bits (`127 · 127 · 255 + 2^14 < 2^23`), and `h` fits 22 bits because `out ≤ 256`, so the eZ80 computes it in its own size.
+`g · x · w_mult` fits 24 bits (at most 127 · 128 · 255 + 2^14). `h` fits 22 bits because `out ≤ 256`. `h · back_mult`, and `S` when there are very many logits, need 32 bits; the runtime uses `int32_t`/`uint32_t` there, because `int` has 24 bits on the eZ80. The bias clamp at ±8,388,607 is never reached in practice: the row bound keeps `B` within ±4,194,303.
 
 **C.**
 
@@ -243,7 +243,7 @@ uint8_t  wgl_learn_resume(wgl_model_t *m, uint8_t *mem); /* mem holds a block sa
 uint8_t  wgl_learn(wgl_model_t *m, uint8_t target);      /* one step, as above. 0 or a reason */
 ```
 
-`WGL_E_LEARN` (13): the learn records, the learn memory or the order of calls is wrong.
+`WGL_E_LEARN` (13): the learn records, the learn memory or the order of calls is wrong. `wgl_learn_start` and `wgl_learn_resume` need a new run before the first step, and restart a run that is being stepped; a failed start or resume leaves learning off; `wgl_start` keeps learning on. Changing the inputs between `wgl_run` and `wgl_learn` is not detected. The target is one byte, so with more than 256 logits only the first 256 can be targets.
 
 **Python.** The exporter turns a float learning rate into the integer steps:
 
@@ -258,7 +258,7 @@ block = twin.learn_block()              # the same bytes as the C learn memory
 better = wg.export.with_learned(program, block)   # a new .wgl with the learned weights in it
 ```
 
-With `s_x`, `s_w` the scales of a record's input and weights and `G` its gradient scale (1 for the last record; for the others it follows from `back_mult/back_shift`), the steps approximate float SGD: `w_mult / 2^w_shift ≈ lr · 256 · G · s_x / (127 · s_w)` and `b_mult / 2^b_shift ≈ lr · G / (127 · s_x · s_w)`. A rate that can't be written this way is an `ExportError` with the numbers.
+With `s_x`, `s_w` the scales of a record's input and weights and `G` its gradient scale (1 for the last record; for the others it follows from `back_mult/back_shift`), the steps approximate float SGD: `w_mult / 2^w_shift ≈ lr · 256 · G · s_x / (127 · s_w)` and `b_mult / 2^b_shift ≈ lr · G / (127 · s_x · s_w)`. A rate that can't be written this way (a step outside 2^−15 to 127.5) is an `ExportError` with the numbers. `Learn(layers, lr, headroom=2)`: trainable weights get the range `headroom · max(max|w|, 4/√n)`, and a trainable layer with no ReLU behind it gets the output range `max(headroom · calibrated, 8)`, so that a head that starts near zero still has room to grow. `back_mult/back_shift` aim for a typical |g'| of about 32: |h| is taken as rms(W) · |g|, with rms at least 16 and |g| = 127 · √2 at the logits or 32 · √out further back.
 
 ## 12. Targets
 

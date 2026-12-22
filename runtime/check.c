@@ -27,7 +27,9 @@ uint8_t wgl_read_tensor(const wgl_model_t *m, uint32_t i, wgl_tensor_t *t)
         t->d[k] = wgl_rd16(p + 4 + 2 * k);
         if (k >= t->ndim ? t->d[k] != 1 : t->d[k] == 0)
             return WGL_E_TENSOR;
-        if (count > 4 * WGL_MAX_BYTES / t->d[k])
+        /* Below these limits count * d stays under 4 * WGL_MAX_BYTES, so the slow 32-bit division
+         * (a library call on the eZ80, run for every tensor of every operation) can be skipped. */
+        if ((count >= 4096u || t->d[k] >= 16384u) && count > 4 * WGL_MAX_BYTES / t->d[k])
             return WGL_E_TENSOR;
         count *= t->d[k];
     }
