@@ -1,0 +1,146 @@
+# The C runtime
+
+`runtime/` runs a `.wgl` file in whole numbers. The sources are `waggle.c`, `check.c`, `ops.c` and `kernels.c`, with the public header `waggle.h`.
+
+## What it promises
+
+- **No heap.** You give it the memory. It never calls `malloc`.
+- **No floating point.** The scales in a file are for people; the runtime never reads them.
+- **No recursion, and no globals that change.** Two models can run side by side.
+- **A damaged file is refused.** Everything is checked before anything runs.
+- **The same bytes as the Python interpreter.** The tests compare them.
+
+It needs a C99 compiler and, from the standard library, only `<stdint.h>`, `<stdbool.h>`, `<stddef.h>` and the `mem...` functions of `<string.h>`.
+
+## The calls
+
+```c
+uint8_t     wgl_open(wgl_model_t *m, const uint8_t *file, uint32_t size);
+uint32_t    wgl_memory(const wgl_model_t *m);
+void        wgl_start(wgl_model_t *m, uint8_t *memory);
+void       *wgl_input(const wgl_model_t *m, uint8_t i);
+const void *wgl_output(const wgl_model_t *m, uint8_t i);
+uint32_t    wgl_input_size(const wgl_model_t *m, uint8_t i);
+uint32_t    wgl_output_size(const wgl_model_t *m, uint8_t i);
+uint8_t     wgl_run(wgl_model_t *m);
+bool        wgl_step(wgl_model_t *m);
+uint8_t     wgl_error(const wgl_model_t *m);
+```
+
+| Call | Does |
+|---|---|
+| `wgl_open` | Checks the whole file. Returns 0 or a `WGL_E_` reason. The file is not copied: it must stay where it is, for example in flash. |
+| `wgl_memory` | Bytes of working memory (arena plus state) you have to provide. No alignment is needed. |
+| `wgl_start` | Takes the memory and clears it. Call it again to reset a recurrent model. |
+| `wgl_input`, `wgl_output` | Where input or output `i` lies, `NULL` if there is none. |
+| `wgl_input_size`, `wgl_output_size` | Their sizes in bytes. |
+| `wgl_run` | All operations. Returns 0 or a reason. |
+| `wgl_step` | One operation, for programs that must stay responsive. `false` means finished, or failed (ask `wgl_error`). |
+
+Inputs and outputs are the stored numbers, not real values: `I8` one byte, `I16` two bytes with the low byte first, `U8` one byte. The dtypes and scales are in the file; `waggle info` prints them.
+
+| Reason | Name | Meaning |
+|---|---|---|
+| 0 | `WGL_OK` | |
+| 1 | `WGL_E_SIZE` | too short, too long, or not the length the header says |
+| 2 | `WGL_E_MAGIC` | not a WGL1 file |
+| 3 | `WGL_E_CRC` | the file is damaged |
+| 4 | `WGL_E_HEADER` | the header doesn't add up |
+| 5 | `WGL_E_TENSOR` | a tensor is malformed or outside of its block |
+| 6 | `WGL_E_OPERATION` | unknown operation, or a setting out of range |
+| 7 | `WGL_E_SHAPE` | dtypes or shapes don't fit the operation |
+| 8 | `WGL_E_OVERLAP` | an output overlaps an input |
+| 9 | `WGL_E_IO` | an input or output of the model is not allowed |
+| 10 | `WGL_E_ID` | while running: a token is outside of its table |
+| 11 | `WGL_E_START` | run before open and start |
+
+## A complete program
+
+It reads the stored bytes of the inputs from standard input, runs the model once for each set, and prints the bytes of the outputs. A recurrent model keeps its state from one set to the next. The two arrays are fixed; make them as large as your model needs.
+
+```c
+#include <stdio.h>
+
+#include "waggle.h"
+
+static uint8_t file[65536];  /* the model; on a small machine this is flash */
+static uint8_t memory[16384];
+
+static int read_inputs(const wgl_model_t *m)
+{
+    uint8_t i;
+    for (i = 0; i < m->n_inputs; i++)
+        if (fread(wgl_input(m, i), 1, wgl_input_size(m, i), stdin) != wgl_input_size(m, i))
+            return 0;
+    return m->n_inputs > 0;
+}
+
+static void print_outputs(const wgl_model_t *m)
+{
+    uint8_t i;
+    uint32_t k;
+    for (i = 0; i < m->n_outputs; i++) {
+        const uint8_t *out = wgl_output(m, i);
+        for (k = 0; k < wgl_output_size(m, i); k++)
+            printf("%u ", out[k]);
+        printf("\n");
+    }
+}
+
+int main(int argc, char **argv)
+{
+    wgl_model_t m;
+    uint32_t size;
+    uint8_t reason;
+    FILE *f;
+    if (argc != 2 || (f = fopen(argv[1], "rb")) == NULL) {
+        fprintf(stderr, "usage: run MODEL.wgl < inputs\n");
+        return 2;
+    }
+    size = (uint32_t)fread(file, 1, sizeof file, f);
+    fclose(f);
+    reason = wgl_open(&m, file, size);
+    if (reason != WGL_OK || wgl_memory(&m) > sizeof memory) {
+        fprintf(stderr, "cannot run this model (reason %u)\n", reason);
+        return 1;
+    }
+    wgl_start(&m, memory);
+    while (read_inputs(&m)) {
+        reason = wgl_run(&m);
+        if (reason != WGL_OK) {
+            fprintf(stderr, "stopped with reason %u\n", reason);
+            return 1;
+        }
+        print_outputs(&m);
+    }
+    return 0;
+}
+```
+
+Save it as `run.c` in the repository root, then build and try it. `digits.wgl` is the file from [getting started](getting-started.md); its input is 35 bytes.
+
+```sh
+cc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -Iruntime -o run run.c runtime/*.c
+head -c 35 /dev/zero | ./run digits.wgl
+```
+
+From an installed copy, without the repository, the sources are in the folder that this prints:
+
+```sh
+python -c "from waggle.runtime import host; print(host.RUNTIME)"
+```
+
+## Build flags
+
+The runtime compiles cleanly with `-std=c99 -Wall -Wextra -Werror -pedantic`. `make c` checks that with `cc` and, if it is there, `gcc`.
+
+| Define | Effect |
+|---|---|
+| `WGL_SUM24` | Sums are held in `int24_t`. Use it where that type exists. The exporter keeps every sum within 22 bits. |
+| `WGL_EZ80` | Implies `WGL_SUM24` and leaves out the C kernels of `kernels.c`, so that assembly versions can be linked instead. No such versions are in the repository yet. |
+
+## Porting
+
+Compile the four `.c` files with your C99 compiler, put the model where the processor can read it, and give the runtime `wgl_memory()` bytes. That is the whole port. The file is read byte by byte, so byte order and alignment of the machine don't matter.
+
+To check a port, run the same model and inputs on the machine and in Python (`waggle run MODEL.wgl --input x.npy --raw`) and compare the numbers.
