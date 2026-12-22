@@ -1,6 +1,6 @@
 """Measures cycles per operation on the emulated eZ80 and writes waggle/devices/ti84ce.toml.
 
-usage: WAGGLE_CEDEV=... WAGGLE_CEMU=... python targets/ti84ce/measure.py [--samples 60] [--seed 0] [--out FILE]
+usage: WAGGLE_CEDEV=... WAGGLE_CEMU=... python targets/ti84ce/measure.py [--samples 60] [--seed 0] [--out FILE] [--kernels asm|c]
 
 How: one program per sample, with one operation of a random shape, run once on a fresh start. The harness reads the
 eZ80's 48 MHz hardware timer just before and after wgl_step, and takes off what two reads cost. The weights lie in
@@ -89,6 +89,8 @@ def overhead_of_a_run(built) -> int:
 
 
 def header(built, info: dict, run_overhead: int) -> str:
+    inner = ("eZ80 assembly (runtime/ez80) for the dot products and requant, C for the rest"
+             if built.kernels == "asm" else "portable C (runtime/kernels.c)")
     today = datetime.date.today().isoformat()
     return f'''# Written by targets/ti84ce/measure.py. Do not edit by hand.
 title = "TI-84 Plus CE (eZ80, 48 MHz, 24-bit), emulated"
@@ -115,6 +117,7 @@ cedev = "{toolchain_version()}"
 cemu = "{emulator_commit()}"
 emulator_status = "{info['status'].removeprefix('OK status ')}"
 flags = "{' '.join(f for f in ti84ce_flags() if f.startswith(('-O', '-D')))}"
+kernels = "{inner}"
 machine = "emulated revision M hardware, stub ROM, LCD memory traffic not modelled: a floor"
 '''
 
@@ -136,8 +139,9 @@ def main() -> int:
     parser.add_argument("--samples", type=int, default=60)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--kernels", choices=ti84ce.KERNELS, default="asm")
     args = parser.parse_args()
-    built, rng, entries, info = ti84ce.build(), np.random.default_rng(args.seed), [], {}
+    built, rng, entries, info = ti84ce.build(args.kernels), np.random.default_rng(args.seed), [], {}
     for op, dtype in KINDS:
         programs = [sample(op, dtype, rng) for _ in range(args.samples)]
         cycles, info = measure(programs, built)
