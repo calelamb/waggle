@@ -28,6 +28,23 @@ from waggle.export.learnblock import block_size, layout  # noqa: E402
 SETTINGS = {"programs": 200, "steps": 20, "seed": 0}
 
 
+
+class Crc(unittest.TestCase):
+    def test_the_c_crc_is_zlibs(self) -> None:
+        """The runtime's CRC-32, in pieces and whole, against zlib, for lengths 0 to 70,000."""
+        import ctypes
+        lib = host._library()[0]
+        lib.wgl_crc32_update.restype = ctypes.c_uint32
+        lib.wgl_crc32_update.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32]
+        rng = np.random.default_rng(7)
+        for n in [0, 1, 2, 3, 4, 5, 255, 256, 257, 4096, 70_000, *rng.integers(0, 5000, 40)]:
+            data = rng.integers(0, 256, int(n), dtype=np.uint8).tobytes()
+            cut = int(rng.integers(0, len(data) + 1))
+            prev = int(rng.integers(0, 1 << 32))
+            whole = lib.wgl_crc32_update(prev, data, len(data))
+            pieces = lib.wgl_crc32_update(lib.wgl_crc32_update(prev, data[:cut], cut), data[cut:], len(data) - cut)
+            self.assertEqual((whole, pieces), (zlib.crc32(data, prev),) * 2, n)
+
 class Receipts(unittest.TestCase):
     def one(self, seed: int) -> int:
         """Steps on one random program, with a resume in a new pair half way."""
