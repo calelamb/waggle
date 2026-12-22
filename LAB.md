@@ -213,6 +213,16 @@ Result:         Refuted (experiments/probe_host.py --repeat 2000 --launches 30; 
 Surprise:       The warm-up half worked: two of three models became steady, and twice as fast as any launch with 5 repeats (next letter 3,500 against 7,250 ns), which supports the clock explanation of W-017 and W-020 (still believed, not measured directly). But warm, a single small operation takes less than one tick of the Mac's timer (about 42 ns), so a quarter of the samples read 0 and the fitted table is far too cheap. The probe's "fewest ticks of single runs" fits a microcontroller with a cycle counter; it does not fit a fast computer with a coarse clock.
 Next:           For fast machines, time a loop of runs and divide, and warm up first. docs/new-chip.md now says the probe is for chips with a fine timer. Not a priority: the targets are microcontrollers.
 
+### W-022  With assembly kernels, fewer bits pay off in time      status: proposed
+Claim:          Rerunning example 06 with the cost table of the assembly kernels (ti84ce.toml as measured on the merged runtime, 2026-12-22), at least one int4 or ternary candidate is undominated on accuracy and time alone (no other candidate that fits is at least as accurate and at least as fast, and better in one).
+Why it might be true: per multiply-add int4 is now 147 cycles and ternary 136 against int8's 128 (W-009), so the time gap at equal width almost closes, and a narrow format could buy a wider layer.
+Prediction:     Claude p=0.20. Against it: at equal width int8 is still a little faster and clearly more accurate (W-016: 0.913 against 0.853 and 0.717 at width 16), and these models are small enough that each operation's fixed cost (about 100,000 cycles) dominates, so width is cheap in int8 too.
+Cheapest test:  example 06, then check the front on (accuracy, ms). A minute.
+Kill criterion: every candidate undominated on (accuracy, ms) is int8.
+Result:
+Surprise:
+Next:
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
