@@ -29,6 +29,7 @@ def _library() -> tuple[ctypes.CDLL, tempfile.TemporaryDirectory]:
     path = compile_c(list(SOURCES), Path(folder.name) / "libwaggle.so", ("-O2", "-shared", "-fPIC"))
     lib = ctypes.CDLL(str(path))
     pointer, u8, u32 = ctypes.c_void_p, ctypes.c_uint8, ctypes.c_uint32
+    u16 = ctypes.c_uint16
     signatures = {
         "wgl_open": (u8, [pointer, pointer, u32]), "wgl_memory": (u32, [pointer]),
         "wgl_start": (None, [pointer, pointer]), "wgl_input": (pointer, [pointer, u8]),
@@ -37,6 +38,7 @@ def _library() -> tuple[ctypes.CDLL, tempfile.TemporaryDirectory]:
         "wgl_step": (ctypes.c_bool, [pointer]), "wgl_error": (u8, [pointer]),
         "wgl_learn_memory": (u32, [pointer]), "wgl_learn_start": (u8, [pointer, pointer]),
         "wgl_learn_resume": (u8, [pointer, pointer]), "wgl_learn": (u8, [pointer, u8]),
+        "wgl_learn_guarded": (u8, [pointer, pointer, u16, pointer, u16, pointer, pointer]),
     }
     for name, (result, arguments) in signatures.items():
         function = getattr(lib, name)
@@ -135,3 +137,23 @@ class Model:
         if self._learn is None:
             raise WaggleError(13)
         return ctypes.string_at(self._learn, self._learn_size())
+
+    @property
+    def receipt(self) -> int:
+        """The receipt of the learn memory: a CRC of everything that was learned from (DESIGN.md, section 13)."""
+        return int.from_bytes(self.learn_block()[8:12], "little")
+
+    def learn_guarded(self, batch: bytes, kept: bytes, n: int, k: int) -> bool:
+        """wgl_learn_guarded. `batch` holds n examples and `kept` k, each the bytes of input 0 and one target
+        byte. True: what was learned is kept. False: the learn memory is as it was before."""
+        record = self._lib.wgl_input_size(self._model, 0) + 1
+        for name, data, count in (("batch", batch, n), ("kept", kept, k)):
+            if not 0 <= count <= 0xFFFF or len(data) != count * record:
+                raise ValueError(f"{name}: {count} examples take {count * record} bytes, got {len(data)}")
+        spare = (ctypes.c_uint8 * max(1, self._learn_size()))()
+        accepted = ctypes.c_bool(False)
+        reason = self._lib.wgl_learn_guarded(self._model, bytes(batch), n, bytes(kept), k, spare,
+                                             ctypes.byref(accepted))
+        if reason:
+            raise WaggleError(reason)
+        return accepted.value

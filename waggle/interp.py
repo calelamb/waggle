@@ -207,6 +207,67 @@ class Interpreter:
         """Rows left as they were, because the new row would have broken section 10."""
         return int.from_bytes(self.learn_block()[4:8], "little")
 
+    @property
+    def receipt(self) -> int:
+        """A CRC of everything that was learned from (DESIGN.md, section 13)."""
+        return int.from_bytes(self.learn_block()[8:12], "little")
+
+    # ---- guarded learning (DESIGN.md, section 13) ----
+
+    def _examples(self, inputs: object, targets: object) -> list[tuple[np.ndarray, int]]:
+        """(stored numbers of the input, target) of every example, all checked before anything runs.
+        An input is taken as `run` takes it: fractions are divided by the scale, whole numbers are stored ones."""
+        t = self.program.tensors[self.program.inputs[0]]
+        inputs, targets = list(inputs), list(targets)
+        if len(inputs) != len(targets) or len(targets) > 0xFFFF:
+            raise ValueError(f"need a target for every input, at most 65535; got {len(inputs)} and {len(targets)}")
+        found = []
+        for value, target in zip(inputs, targets):
+            numbers = quantize_input(value, t.dtype, t.scale)
+            if numbers.size != t.count:
+                raise ValueError(f"an input needs the shape {t.shape}, got {numbers.shape}")
+            if int(target) != target or not 0 <= int(target) <= 255:
+                raise ValueError(f"a target is a byte, got {target}")
+            found.append((numbers.reshape(t.shape), int(target)))
+        return found
+
+    def _score(self, examples: list[tuple[np.ndarray, int]]) -> int:
+        """How many of them the model gets right, from a cleared memory."""
+        self.reset()
+        logits = self.program.ops[self.program.learn[-1].op].output
+        right = 0
+        for x, target in examples:
+            self.run(x)
+            right += int(self.read(logits).argmax()) == target
+        return right
+
+    def _study(self, examples: list[tuple[np.ndarray, int]]) -> None:
+        self.reset()
+        for x, target in examples:
+            self.run(x)
+            self.learn(target)
+
+    def learn_guarded(self, batch_inputs: object, batch_targets: object,
+                      kept_inputs: object, kept_targets: object) -> bool:
+        """Learns from the batch and keeps it only if at least as many kept examples are right as before,
+        like wgl_learn_guarded. If anything fails, the learn memory is as it was and the error is raised."""
+        if len(self.program.inputs) != 1:
+            raise FormatError(Reason.IO, "guarded learning is for models with one input")
+        if self._block is None:
+            raise FormatError(Reason.LEARN, "call learn_start or learn_resume first")
+        batch = self._examples(batch_inputs, batch_targets)
+        kept = self._examples(kept_inputs, kept_targets)
+        before = self._score(kept)
+        saved, accepted = bytes(self._block), False
+        try:
+            self._study(batch)
+            accepted = self._score(kept) >= before
+        finally:
+            if not accepted:
+                self._block[:] = saved
+            self._ran = False
+        return accepted
+
     def tensor_bytes(self, index: int) -> bytes:
         t = self.program.tensors[index]
         return bytes(self._memory[t.kind][t.offset:t.offset + t.nbytes])

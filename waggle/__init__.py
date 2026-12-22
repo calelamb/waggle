@@ -25,7 +25,7 @@ from waggle.tensor import (
 
 __version__ = "0.1.0"
 
-_LAZY = ("quant", "export", "interp", "device")
+_LAZY = ("quant", "export", "interp", "learn", "device")
 
 __all__ = [
     "Tensor", "__version__", "data", "functional", "generator", "is_grad_enabled", "load", "manual_seed", "nn",

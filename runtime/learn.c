@@ -2,8 +2,8 @@
  *
  * `int` has 24 bits on the eZ80, so every product that can pass 16 bits is made in int32_t.
  *
- * The learn memory: steps u32, skipped u32, then for each record W i8[out, n], M i16[out, n], B i24[out]
- * and G i8[out]. Low byte first, nothing aligned. */
+ * The learn memory: steps u32, skipped u32, receipt u32, then for each record W i8[out, n], M i16[out, n],
+ * B i24[out] and G i8[out]. Low byte first, nothing aligned. */
 #include <stddef.h>
 #include <string.h>
 
@@ -42,7 +42,7 @@ static uint32_t wgl_layer_at(const wgl_model_t *m, uint32_t k, uint32_t start, u
 
 static void wgl_layer(const wgl_model_t *m, uint8_t *block, uint32_t which, wgl_layer_t *l)
 {
-    uint32_t k, at = 8;
+    uint32_t k, at = WGL_LEARN_HEAD;
     for (k = 0; k <= which; k++)
         at = wgl_layer_at(m, k, at, block, l);
 }
@@ -50,7 +50,7 @@ static void wgl_layer(const wgl_model_t *m, uint8_t *block, uint32_t which, wgl_
 uint32_t wgl_learn_memory(const wgl_model_t *m)
 {
     wgl_layer_t l;
-    uint32_t k, at = 8;
+    uint32_t k, at = WGL_LEARN_HEAD;
     if (m->file == NULL || m->n_learn == 0)
         return 0;
     for (k = 0; k < m->n_learn; k++)
@@ -95,12 +95,6 @@ static void wgl_wr32(uint8_t *p, uint32_t v)
     wgl_wr16(p + 2, (int32_t)(v >> 16));
 }
 
-static int32_t wgl_rd16s(const uint8_t *p)
-{
-    int32_t v = wgl_rd16(p);
-    return v >= 32768L ? v - 65536L : v;
-}
-
 /* (a + half) >> shift, rounding down also for negative numbers. */
 static int32_t wgl_round_shift(int32_t a, uint8_t shift)
 {
@@ -139,12 +133,11 @@ static void wgl_attach(wgl_model_t *m, uint8_t *mem)
 uint8_t wgl_learn_start(wgl_model_t *m, uint8_t *mem)
 {
     wgl_layer_t l;
-    uint32_t k, at = 8;
+    uint32_t k, at = WGL_LEARN_HEAD;
     wgl_attach(m, NULL);
     if (m->file == NULL || m->n_learn == 0 || mem == NULL)
         return WGL_E_LEARN;
-    wgl_wr32(mem, 0);
-    wgl_wr32(mem + 4, 0);
+    memset(mem, 0, WGL_LEARN_HEAD); /* no steps, nothing skipped, receipt 0 */
     for (k = 0; k < m->n_learn; k++) {
         at = wgl_layer_at(m, k, at, mem, &l);
         wgl_fill(m, &l);
@@ -172,7 +165,7 @@ static bool wgl_row_saved_ok(const wgl_layer_t *l, uint32_t o)
 uint8_t wgl_learn_resume(wgl_model_t *m, uint8_t *mem)
 {
     wgl_layer_t l;
-    uint32_t k, o, at = 8;
+    uint32_t k, o, at = WGL_LEARN_HEAD;
     wgl_attach(m, NULL);
     if (m->file == NULL || m->n_learn == 0 || mem == NULL)
         return WGL_E_LEARN;
@@ -184,11 +177,6 @@ uint8_t wgl_learn_resume(wgl_model_t *m, uint8_t *mem)
     }
     wgl_attach(m, mem);
     return WGL_OK;
-}
-
-static int32_t wgl_logit(const uint8_t *z, bool wide, uint32_t j)
-{
-    return wide ? wgl_rd16s(z + 2 * j) : (int8_t)z[j];
 }
 
 /* Step 1: softmax of the logits minus the target, in 127ths, into G of the last record. */
@@ -258,6 +246,19 @@ static bool wgl_update_row(const wgl_layer_t *l, const int8_t *x, uint32_t o)
     return true;
 }
 
+/* receipt = CRC-32(receipt, low byte first || x || target), x the input of the first record: all that this
+ * step depended on besides the file and the block (DESIGN.md, section 13). */
+static void wgl_sign(const wgl_model_t *m, uint8_t target)
+{
+    wgl_layer_t first;
+    uint32_t crc;
+    wgl_layer(m, m->learn, 0, &first);
+    crc = wgl_crc32_update(0, m->learn + WGL_LEARN_RECEIPT, 4);
+    crc = wgl_crc32_update(crc, wgl_data(m, first.op.in[0]), first.n);
+    crc = wgl_crc32_update(crc, &target, 1);
+    wgl_wr32(m->learn + WGL_LEARN_RECEIPT, crc);
+}
+
 uint8_t wgl_learn(wgl_model_t *m, uint8_t target)
 {
     wgl_layer_t l, before;
@@ -280,7 +281,8 @@ uint8_t wgl_learn(wgl_model_t *m, uint8_t target)
                 skipped++;
     }
     wgl_wr32(m->learn, wgl_rd32(m->learn) + 1);
-    wgl_wr32(m->learn + 4, wgl_rd32(m->learn + 4) + skipped);
+    wgl_wr32(m->learn + WGL_LEARN_SKIPPED, wgl_rd32(m->learn + WGL_LEARN_SKIPPED) + skipped);
+    wgl_sign(m, target);
     m->ran = false; /* the activations are stale now */
     return WGL_OK;
 }

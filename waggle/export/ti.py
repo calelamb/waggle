@@ -38,6 +38,30 @@ def to_8xv(data: bytes, name: str, archived: bool = True) -> bytes:
     return header + entry + struct.pack("<H", sum(entry) & 0xFFFF)
 
 
+ENTRY = struct.Struct("<HHB8sBBH")   # what to_8xv writes before the data of the one variable
+FILE_HEADER = len(SIGNATURE) + 42 + 2
+
+
+def from_8xv(data: bytes) -> tuple[str, bytes]:
+    """(name, payload) of a .8xv file with one AppVar, the reverse of to_8xv. ValueError for anything else."""
+    data = bytes(data)
+    if not data.startswith(SIGNATURE) or len(data) < FILE_HEADER + ENTRY.size + 4:
+        raise ValueError("not an .8xv file")
+    length = int.from_bytes(data[FILE_HEADER - 2:FILE_HEADER], "little")
+    entry, check = data[FILE_HEADER:-2], int.from_bytes(data[-2:], "little")
+    if length != len(entry):
+        raise ValueError("the .8xv file is not the length its header says")
+    if sum(entry) & 0xFFFF != check:
+        raise ValueError("the .8xv file is damaged (checksum)")
+    head, size, kind, name, _, _, again = ENTRY.unpack_from(entry)
+    value = entry[ENTRY.size:]
+    if head != 13 or kind != APPVAR:
+        raise ValueError("the .8xv file does not hold an AppVar")
+    if not size == again == len(value) or int.from_bytes(value[:2], "little") != len(value) - 2:
+        raise ValueError("the sizes in the .8xv file don't agree")
+    return name.rstrip(b"\0").decode("latin-1"), value[2:]
+
+
 def save_8xv(program: object, path: str | Path, name: str) -> None:
     """Writes a Program (or the bytes of a .wgl file) as the AppVar `name`."""
     data = program if isinstance(program, (bytes, bytearray)) else program.to_bytes()

@@ -13,6 +13,10 @@
 #define WGL_NONE 0xFFFFu
 #define WGL_RECORD_BYTES 12u
 #define WGL_MAX_LEARN 8u
+/* The learn memory starts with steps, skipped and receipt, four bytes each. */
+#define WGL_LEARN_SKIPPED 4u
+#define WGL_LEARN_RECEIPT 8u
+#define WGL_LEARN_HEAD 12u
 
 enum { WGL_ARENA = 0, WGL_WEIGHTS = 1, WGL_STATE = 2 };
 enum { WGL_RELU = 1, WGL_WIDE = 2, WGL_CAUSAL = 4 };
@@ -74,6 +78,18 @@ static inline uint16_t wgl_io(const wgl_model_t *m, uint32_t i)
     return wgl_rd16(m->file + WGL_HEADER_BYTES + 2u * i);
 }
 
+static inline int32_t wgl_rd16s(const uint8_t *p)
+{
+    int32_t v = wgl_rd16(p);
+    return v >= 32768L ? v - 65536L : v;
+}
+
+/* Logit j of the last trainable layer: I16 if the operation is WIDE, else I8. */
+static inline int32_t wgl_logit(const uint8_t *z, bool wide, uint32_t j)
+{
+    return wide ? wgl_rd16s(z + 2 * j) : (int8_t)z[j];
+}
+
 /* Learn record k; the records follow the operations. */
 static inline void wgl_read_record(const wgl_model_t *m, uint32_t k, wgl_record_t *r)
 {
@@ -88,6 +104,9 @@ static inline void wgl_read_record(const wgl_model_t *m, uint32_t k, wgl_record_
     r->back_shift = p[9];
     r->zero = wgl_rd16(p + 10);
 }
+
+/* waggle.c. The CRC-32 of zlib, going on from `crc` (0 at the start). */
+uint32_t wgl_crc32_update(uint32_t crc, const uint8_t *p, uint32_t n);
 
 /* check.c. Both return 0 or a WGL_E_ reason. */
 uint8_t wgl_read_tensor(const wgl_model_t *m, uint32_t i, wgl_tensor_t *t);
