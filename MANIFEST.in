@@ -2,5 +2,6 @@ include Makefile CONTRIBUTING.md DESIGN.md
 graft docs
 graft examples
 graft runtime
+graft waggle/probe/templates
 graft tests
 global-exclude *.py[cod] .DS_Store
