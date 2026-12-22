@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 RUNTIME = Path(__file__).resolve().parent
-SOURCES = tuple(RUNTIME / name for name in ("waggle.c", "check.c", "ops.c", "kernels.c"))
+SOURCES = tuple(sorted(RUNTIME.glob("*.c")))
 FLAGS = ("-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic")
 
 
@@ -35,6 +35,8 @@ def _library() -> tuple[ctypes.CDLL, tempfile.TemporaryDirectory]:
         "wgl_output": (pointer, [pointer, u8]), "wgl_input_size": (u32, [pointer, u8]),
         "wgl_output_size": (u32, [pointer, u8]), "wgl_run": (u8, [pointer]),
         "wgl_step": (ctypes.c_bool, [pointer]), "wgl_error": (u8, [pointer]),
+        "wgl_learn_memory": (u32, [pointer]), "wgl_learn_start": (u8, [pointer, pointer]),
+        "wgl_learn_resume": (u8, [pointer, pointer]), "wgl_learn": (u8, [pointer, u8]),
     }
     for name, (result, arguments) in signatures.items():
         function = getattr(lib, name)
@@ -60,6 +62,7 @@ class Model:
         if reason:
             raise WaggleError(reason)
         self._memory = (ctypes.c_uint8 * max(1, self._lib.wgl_memory(self._model)))()
+        self._learn = None
         self.reset()
 
     def reset(self) -> None:
@@ -94,3 +97,41 @@ class Model:
     def memory(self, start: int, size: int) -> bytes:
         """Bytes of the memory (arena first, then state), to compare tensors with the interpreter."""
         return ctypes.string_at(ctypes.addressof(self._memory) + start, size)
+
+    # ---- learning on the device ----
+
+    def _attach(self, function: str, block: ctypes.Array) -> None:
+        self._learn = None
+        reason = getattr(self._lib, function)(self._model, block)
+        if reason:
+            raise WaggleError(reason)
+        self._learn = block
+
+    def _learn_size(self) -> int:
+        return self._lib.wgl_learn_memory(self._model)
+
+    def learn_start(self) -> None:
+        """The weights of the file go into a learn memory of this model; from now on it learns."""
+        self._attach("wgl_learn_start", (ctypes.c_uint8 * max(1, self._learn_size()))())
+
+    def learn_resume(self, block: bytes) -> None:
+        """Goes on with a block saved before (`learn_block`). WaggleError 13 if anything is wrong with it."""
+        if len(block) != self._learn_size() or not block:
+            self._learn = None
+            self._lib.wgl_learn_resume(self._model, None)
+            raise WaggleError(13)
+        self._attach("wgl_learn_resume", (ctypes.c_uint8 * len(block)).from_buffer_copy(block))
+
+    def learn(self, target: int) -> None:
+        """One learning step towards class `target`, after a run."""
+        if not 0 <= target <= 255:
+            raise WaggleError(10)
+        reason = self._lib.wgl_learn(self._model, target)
+        if reason:
+            raise WaggleError(reason)
+
+    def learn_block(self) -> bytes:
+        """The bytes of the C learn memory."""
+        if self._learn is None:
+            raise WaggleError(13)
+        return ctypes.string_at(self._learn, self._learn_size())

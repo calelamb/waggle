@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from waggle.export.graph import CAUSAL, LIMITS, RELU, WIDE, DType, Kind, Op, Operation, Program, Tensor, assemble
+from waggle.export.checks import ACTIVATION, SUM_LIMIT
+from waggle.export.graph import (CAUSAL, LIMITS, RELU, WIDE, DType, Kind, LearnRecord, Op, Operation, Program, Tensor,
+                                 assemble)
 
 I8, I16, I24, U8, I4, T2 = DType.I8, DType.I16, DType.I24, DType.U8, DType.I4, DType.T2
 
@@ -88,8 +90,26 @@ class Generator:
             output = self.pick(states)
         if output is None:
             output = self.add(dtype, shape, Kind.STATE if self.chance(0.12) else Kind.ARENA)
+        if code in (Op.LINEAR, Op.CONV2D, Op.DWCONV2D):
+            self.fit(*inputs[1:])
         self.ops.append(Operation(code, tuple(inputs), output, **settings))
         self.produced.append(output)
+
+    def fit(self, weights: int, bias: int | None = None) -> None:
+        """Makes rows that could pass the bound of DESIGN.md section 10 small enough; some land right on it."""
+        w = np.array(self.values[weights]).reshape(self.tensors[weights].shape)
+        b = np.zeros(len(w), int) if bias is None else np.array(self.values[bias])
+        for o in range(len(w)):
+            size = int(np.abs(w[o]).sum())
+            if size * ACTIVATION > SUM_LIMIT:
+                w[o] = np.sign(w[o]) * (np.abs(w[o]) * (SUM_LIMIT // ACTIVATION) // size)
+                size = int(np.abs(w[o]).sum())
+            room = SUM_LIMIT - size * ACTIVATION
+            if abs(int(b[o])) > room:
+                b[o] = np.sign(b[o]) * (room if self.chance(0.5) else int(self.rng.integers(0, room + 1)))
+        self.values[weights] = w
+        if bias is not None:
+            self.values[bias] = b
 
     def scaled(self) -> tuple[dict, DType]:
         flags = self.pick([0, 0, RELU, WIDE])
@@ -209,11 +229,14 @@ class Generator:
         settings, dtype = self.scaled()
         self.emit(Op.REQUANT, [self.source(self.pick([I8, I16]), shape)], dtype, shape, **settings)
 
-    def program(self) -> Program:
+    def some_operations(self, count: int) -> None:
         kinds = [self.linear, self.embed, self.lut, self.pairwise, self.concat, self.conv, self.pool,
                  self.products, self.softmax, self.argmax, self.copy, self.requantize]
-        for _ in range(int(self.rng.integers(1, 9))):
+        for _ in range(count):
             self.pick(kinds)()
+
+    def program(self) -> Program:
+        self.some_operations(int(self.rng.integers(1, 9)))
         written = sorted({op.output for op in self.ops})
         outputs = [i for i in written if self.chance(0.4)] or written[-1:]
         return assemble(self.tensors, self.ops, list(self.inputs), outputs[:200], self.values, self.aliases)
@@ -222,3 +245,89 @@ class Generator:
         """New random values for every input of the program."""
         return [self.numbers(program.tensors[i].dtype, program.tensors[i].shape, self.inputs[i])
                 for i in program.inputs]
+
+
+class LearnableGenerator(Generator):
+    """A frozen random prefix, then 1 to 3 trainable LINEARs with RELU between (DESIGN.md, section 11)."""
+
+    def features(self, n: int) -> int:
+        """What the first trainable layer reads: an input, the result of a frozen layer, or anything."""
+        how = self.rng.random()
+        if how < 0.4:
+            return self.input(I8, (n,))
+        if how < 0.8:
+            m = self.side(9)
+            inputs = [self.input(I8, (m,)), self.weight(I8, (n, m))]
+            self.emit(Op.LINEAR, inputs, I8, (n,), flags=self.pick([0, RELU]), mult=int(self.rng.integers(1, 256)),
+                      shift=int(self.rng.integers(10, 17)))
+            return self.ops[-1].output
+        return self.source(I8, (n,))
+
+    def near_the_bound(self, weights: int, bias: int) -> None:
+        """Biases that leave almost no room, so that learning steps have to skip rows."""
+        sizes = np.abs(self.values[weights]).sum(axis=1)
+        room = SUM_LIMIT - sizes * ACTIVATION
+        spare = self.rng.integers(0, 600, size=len(sizes))
+        signs = self.rng.choice([-1, 1], size=len(sizes))
+        self.values[bias] = signs * np.maximum(0, room - spare)
+
+    def trainable(self, x: int, out: int, dtype: DType, flags: int) -> int:
+        n = self.tensors[x].shape[0]
+        values = self.rng.integers(-127, 128, size=(out, n))
+        if self.chance(0.2):    # at the ends, where the master weights are clamped
+            values = np.where(self.rng.random((out, n)) < 0.5, -127, 127)
+        values = values // self.pick([1, 1, 4, 127])
+        values = np.clip(values, -127, 127)
+        w = self.weight(I8, (out, n), values)
+        b = self.weight(I24, (out,), self.rng.integers(-2000, 2001, size=out))
+        output = self.add(dtype, (out,))
+        self.fit(w, b)
+        if self.chance(0.25):
+            self.near_the_bound(w, b)
+        shift = int(self.rng.integers(6, 17))
+        self.ops.append(Operation(Op.LINEAR, (x, w, b), output, flags, shift, int(self.rng.integers(1, 256))))
+        self.produced.append(output)
+        return output
+
+    def steps_of(self, first: bool) -> dict:
+        def step() -> tuple[int, int]:
+            if self.chance(0.25):    # large rates
+                return 255, int(self.rng.integers(1, 4))
+            return int(self.rng.integers(1, 256)), int(self.rng.integers(5, 16))
+
+        (w_mult, w_shift), (b_mult, b_shift) = step(), step()
+        found = {"w_mult": w_mult, "w_shift": w_shift, "b_mult": b_mult, "b_shift": b_shift}
+        if not first:
+            found["back_mult"] = int(self.rng.integers(1, 256))
+            found["back_shift"] = int(self.rng.integers(1, 23) if self.chance(0.2) else self.rng.integers(8, 18))
+        return found
+
+    def exp_table(self) -> int:
+        curve = np.rint(255 * np.exp(-np.arange(256) / self.pick([1, 8, 40, 200]))).astype(int)
+        if self.chance(0.15):
+            curve = self.numbers(U8, (256,))
+        curve[0] = max(1, curve[0])
+        return self.weight(U8, (256,), curve)
+
+    def learnable(self) -> Program:
+        self.some_operations(int(self.rng.integers(0, 4)))
+        layers = int(self.rng.integers(1, 4))
+        x = self.features(self.side(9))
+        places, records = [], []
+        for k in range(layers):
+            last = k == layers - 1
+            out = self.side(6)
+            if last and layers == 1 and self.chance(0.03):
+                out = int(self.rng.integers(250, 300))
+            wide = last and self.chance(0.3)
+            flags = WIDE if wide else 0 if last else self.pick([0, RELU, RELU])
+            x = self.trainable(x, out, I16 if wide else I8, flags)
+            places.append(len(self.ops) - 1)
+        table = self.exp_table()
+        for k, place in enumerate(places):
+            records.append(LearnRecord(place, table if k == layers - 1 else 0xFFFF, **self.steps_of(k == 0)))
+        outputs = [x]
+        if self.tensors[x].shape[0] <= 256 and self.chance(0.5):
+            self.emit(Op.ARGMAX, [x], U8, (1,))
+            outputs = [self.ops[-1].output] + ([x] if self.chance(0.5) else [])
+        return assemble(self.tensors, self.ops, list(self.inputs), outputs, self.values, self.aliases, records)

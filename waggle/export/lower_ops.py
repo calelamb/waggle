@@ -50,7 +50,7 @@ class MathOps:
         while len(parts) > 1:  # CONCAT takes at most four
             group, parts = parts[:4], parts[4:]
             shape = (*group[0].shape[:-1], sum(v.shape[-1] for v in group))
-            joined = self.writer.emit(Op.CONCAT, group, shape, where, scale, bound=max(v.bound for v in group))
+            joined = self.writer.emit(Op.CONCAT, group, shape, where, scale)
             parts.insert(0, joined)
         return parts[0]
 
@@ -62,8 +62,7 @@ class MathOps:
         inside = np.maximum(np.arange(-128, 128), -127) * v.scale
         table = np.clip(np.rint(np.asarray(function(inside), dtype=np.float64) / scale), -127, 127)
         index = self.writer.constant(DType.I8, table.astype(np.int64), scale)
-        bound = int(np.abs(table).max())
-        return self.writer.emit(Op.LUT, [v, index], v.shape, where, scale, bound=bound, into=into)
+        return self.writer.emit(Op.LUT, [v, index], v.shape, where, scale, into=into)
 
     def tanh(self, v: Value, where: str = "tanh", into: Value | None = None) -> Value:
         return self.apply(np.tanh, v, 1 / 127, where, into)
@@ -84,7 +83,7 @@ class MathOps:
         if len(v.shape) > 2 or v.shape[-1] > 256:
             raise ExportError(f"{where}: ARGMAX reads [n] or [m, n] with n up to 256, not {v.shape}")
         shape = (v.shape[0] if len(v.shape) == 2 else 1,)
-        out = self.writer.emit(Op.ARGMAX, [v], shape, where, 1.0, dtype=DType.U8, bound=255)
+        out = self.writer.emit(Op.ARGMAX, [v], shape, where, 1.0, dtype=DType.U8)
         return replace(out, scale=1.0)
 
     def _same_shape(self, a: Value, b: Value, where: str) -> None:

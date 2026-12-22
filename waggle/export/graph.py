@@ -107,6 +107,22 @@ class Operation:
 
 
 @dataclass(frozen=True)
+class LearnRecord:
+    """One trainable LINEAR (DESIGN.md, section 11): the operation, the exp table of the last one
+    (0xFFFF for the others) and the integer steps."""
+
+    op: int
+    table: int = 0xFFFF
+    w_mult: int = 1
+    w_shift: int = 1
+    b_mult: int = 1
+    b_shift: int = 1
+    back_mult: int = 0
+    back_shift: int = 0
+    reserved: int = 0
+
+
+@dataclass(frozen=True)
 class Program:
     tensors: tuple[Tensor, ...]
     ops: tuple[Operation, ...]
@@ -115,6 +131,7 @@ class Program:
     weights: bytes = b""
     arena_size: int = 0
     state_size: int = 0
+    learn: tuple[LearnRecord, ...] = ()
 
     def to_bytes(self) -> bytes:
         """The .wgl file. Checks the program first, so a broken one is never written."""
@@ -178,6 +195,7 @@ def assemble(
     outputs: Sequence[int],
     values: Mapping[int, np.ndarray] | None = None,
     aliases: Mapping[int, int] | None = None,
+    learn: Sequence[LearnRecord] = (),
 ) -> Program:
     """Builds a Program by hand: packs the weights and gives every tensor its place.
 
@@ -201,7 +219,9 @@ def assemble(
             raise ValueError(f"weight tensor {i} needs {t.count} values, got {array.size}")
         offsets[i] = len(weights)
         weights += pack(array.reshape(t.shape), t.dtype)
-    arena_offsets, arena_size = plan_arena(tensors, ops, inputs, outputs, aliases)
+    # Learning reads the inputs and outputs of the trainable operations after the run: they live to the end.
+    kept = [i for r in learn for i in (ops[r.op].inputs[0], ops[r.op].output)]
+    arena_offsets, arena_size = plan_arena(tensors, ops, inputs, [*outputs, *kept], aliases)
     offsets.update(arena_offsets)
     for i in aliases:
         root = aliases[i]
@@ -211,4 +231,5 @@ def assemble(
             raise ValueError(f"tensor {i} can't share the place of tensor {root}: other kind or too large")
         offsets[i] = offsets[root]
     placed = tuple(replace(t, offset=offsets[i]) for i, t in enumerate(tensors))
-    return Program(placed, tuple(ops), tuple(inputs), tuple(outputs), bytes(weights), arena_size, state_size)
+    return Program(placed, tuple(ops), tuple(inputs), tuple(outputs), bytes(weights), arena_size, state_size,
+                   tuple(learn))

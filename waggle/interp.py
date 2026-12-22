@@ -10,10 +10,10 @@ from collections.abc import Callable
 
 import numpy as np
 
-from .export.checks import validate
+from . import learn as learning
+from .export.checks import SUM_LIMIT, FormatError, Reason, validate
 from .export.graph import CAUSAL, LIMITS, RELU, WIDE, DType, Kind, Op, Operation, Program, pack, unpack
-
-SUM_LIMIT = (1 << 22) - 1    # a sum outside of this (the exporter rules it out) is cut off before scaling
+from .export.learnblock import check_block, fresh_block
 
 NUMPY_TYPES = {DType.I8: np.int8, DType.I16: np.int16, DType.I24: np.int32, DType.U8: np.uint8,
                DType.I4: np.int8, DType.T2: np.int8}
@@ -26,7 +26,7 @@ def round_shift(a: np.ndarray, op: Operation) -> np.ndarray:
 
 
 def requant(a: np.ndarray, op: Operation) -> np.ndarray:
-    """From a sum back to 8 (or 16) bits."""
+    """From a sum back to 8 (or 16) bits. No accepted program reaches the clip (DESIGN.md, section 10)."""
     return round_shift(np.clip(a, -SUM_LIMIT, SUM_LIMIT) * op.mult, op)
 
 
@@ -157,11 +157,55 @@ class Interpreter:
         self.program = validate(program)
         self._memory = {Kind.ARENA: bytearray(program.arena_size), Kind.STATE: bytearray(program.state_size),
                         Kind.WEIGHTS: program.weights}
+        self._block: bytearray | None = None    # the learn memory while learning is attached
+        self._ran = False                       # a run has finished and nothing was learned from it yet
 
     def reset(self) -> None:
         """Clears the state (and the arena), like wgl_start."""
         self._memory[Kind.ARENA][:] = bytes(self.program.arena_size)
         self._memory[Kind.STATE][:] = bytes(self.program.state_size)
+        self._ran = False
+
+    # ---- learning (DESIGN.md, section 11) ----
+
+    def _attach(self, block: bytearray | None) -> None:
+        self._block, self._ran = block, False
+
+    def learn_start(self) -> None:
+        """A fresh learn memory with the weights of the program; from now on the twin uses it."""
+        self._attach(None)
+        if not self.program.learn:
+            raise FormatError(Reason.LEARN, "this program has nothing to learn")
+        self._attach(bytearray(fresh_block(self.program)))
+
+    def learn_resume(self, block: bytes) -> None:
+        """Goes on with a saved block, after the same checks as wgl_learn_resume."""
+        self._attach(None)
+        block = bytes(block)
+        check_block(self.program, block)
+        self._attach(bytearray(block))
+
+    def learn(self, target: int) -> None:
+        """One learning step towards class `target`, after a run."""
+        if self._block is None or not self._ran:
+            raise FormatError(Reason.LEARN, "call learn_start or learn_resume, then run, then learn")
+        learning.step(self.program, self._block, self.read, int(target))
+        self._ran = False
+
+    def learn_block(self) -> bytes:
+        """The bytes of the learn memory, as the C runtime holds them."""
+        if self._block is None:
+            raise FormatError(Reason.LEARN, "learning is not attached")
+        return bytes(self._block)
+
+    @property
+    def steps(self) -> int:
+        return int.from_bytes(self.learn_block()[0:4], "little")
+
+    @property
+    def skipped(self) -> int:
+        """Rows left as they were, because the new row would have broken section 10."""
+        return int.from_bytes(self.learn_block()[4:8], "little")
 
     def tensor_bytes(self, index: int) -> bytes:
         t = self.program.tensors[index]
@@ -176,13 +220,16 @@ class Interpreter:
         t = self.program.tensors[index]
         self._memory[t.kind][t.offset:t.offset + t.nbytes] = data
 
-    def _execute(self, op: Operation) -> None:
+    def _execute(self, step: int, op: Operation) -> None:
         if op.code == Op.COPY:
             self._write(op.output, self.tensor_bytes(op.inputs[0]))
             return
         tensors = self.program.tensors
         x = [unpack(self.tensor_bytes(i), tensors[i].dtype, tensors[i].shape) for i in op.inputs]
         out = tensors[op.output]
+        if self._block is not None:
+            for position, values in learning.learned_inputs(self.program, self._block, step).items():
+                x[position] = values
         self._write(op.output, pack(KERNELS[op.code](op, x).reshape(out.shape), out.dtype))
 
     def run(self, *inputs: object, trace: Callable[[int, bytes], None] | None = None):
@@ -199,10 +246,12 @@ class Interpreter:
             if numbers.size != t.count:
                 raise ValueError(f"an input needs the shape {t.shape}, got {numbers.shape}")
             self._write(index, pack(numbers.reshape(t.shape), t.dtype))
+        self._ran = False
         for step, op in enumerate(program.ops):
-            self._execute(op)
+            self._execute(step, op)
             if trace is not None:
                 trace(step, self.tensor_bytes(op.output))
+        self._ran = True
         results = tuple(self.read(i) for i in program.outputs)
         return results[0] if len(results) == 1 else results
 

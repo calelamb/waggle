@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from opcases import all_cases, counter
-from randprog import Generator
+from randprog import Generator, LearnableGenerator
 from runtime import host
 from waggle.export.checks import FormatError
 from waggle.export.fileformat import from_bytes
@@ -106,6 +106,7 @@ class Damage(unittest.TestCase):
     def test_whole_files_run(self) -> None:
         files = [c.program.to_bytes() for c in all_cases()]
         files += [Generator(seed).program().to_bytes() for seed in range(500)]
+        files += [LearnableGenerator(seed).learnable().to_bytes() for seed in range(200)]
         for opened, ran in self.drive(files):
             self.assertEqual(opened, 0)
             self.assertIn(ran, (0, 10))
@@ -114,10 +115,10 @@ class Damage(unittest.TestCase):
         rng = np.random.default_rng(2)
         originals = [c.program.to_bytes() for c in all_cases()] + [counter().to_bytes()]
         originals += [Generator(seed).program().to_bytes() for seed in range(200)]
+        originals += [LearnableGenerator(seed).learnable().to_bytes() for seed in range(100)]
         files = [damage(originals[i % len(originals)], rng) for i in range(12000)]
         results = self.drive(files)
-        differ = [(i, c, p) for i, ((c, _), p) in enumerate(zip(results, map(reason_in_python, files)))
-                  if (c == 0) != (p == 0)]
+        differ = [(i, c, p) for i, ((c, _), p) in enumerate(zip(results, map(reason_in_python, files))) if c != p]
         self.assertEqual(differ, [], "(file, reason in C, reason in Python)")
         accepted = sum(opened == 0 for opened, _ in results)
         # both sides of the checks have to be exercised, or the test says little

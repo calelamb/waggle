@@ -61,6 +61,30 @@ static int run_twice(wgl_model_t *m, uint32_t *seed)
     return ran;
 }
 
+/* Learning, where the file has something to learn: start, two steps, resume, then a block of noise. */
+static void learn_twice(wgl_model_t *m, uint32_t *seed, int at_end)
+{
+    uint32_t size = wgl_learn_memory(m), j;
+    guarded_t block;
+    int step;
+    if (size == 0 || size > MOST_MEMORY)
+        return;
+    block = guarded(size, at_end);
+    if (wgl_learn_start(m, block.bytes) != WGL_OK)
+        _exit(5);
+    for (step = 0; step < 4; step++) {
+        if (step == 2 && wgl_learn_resume(m, block.bytes) != WGL_OK)
+            _exit(6); /* what a step leaves behind can always be resumed */
+        if (wgl_run(m) == WGL_OK)
+            (void)wgl_learn(m, (uint8_t)(noise(seed) % 3));
+    }
+    for (j = 0; j < size; j++)
+        block.bytes[j] = (uint8_t)noise(seed);
+    if (wgl_learn_resume(m, block.bytes) == WGL_OK && wgl_run(m) == WGL_OK)
+        (void)wgl_learn(m, 0);
+    munmap(block.map, block.length);
+}
+
 static void try_file(const uint8_t *data, uint32_t size, uint32_t *seed, int at_end, int *opened, int *ran)
 {
     wgl_model_t m;
@@ -72,6 +96,7 @@ static void try_file(const uint8_t *data, uint32_t size, uint32_t *seed, int at_
         memory = guarded(wgl_memory(&m), at_end);
         wgl_start(&m, memory.bytes);
         *ran = run_twice(&m, seed);
+        learn_twice(&m, seed, at_end);
         munmap(memory.map, memory.length);
     }
     munmap(file.map, file.length);

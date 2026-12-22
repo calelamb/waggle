@@ -34,12 +34,10 @@ static wgl_sum_t wgl_dot(const int8_t *x, const uint8_t *w, uint8_t wtype, uint3
 static wgl_sum_t wgl_bias(const wgl_call_t *c, uint32_t i)
 {
     const uint8_t *p;
-    int32_t v;
     if (c->op.n < 3)
         return 0;
     p = c->x[2] + 3 * i;
-    v = (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16));
-    return (wgl_sum_t)(v >= 0x800000L ? v - 0x1000000L : v);
+    return (wgl_sum_t)wgl_rd24s(p);
 }
 
 static void wgl_emit(const wgl_call_t *c, uint32_t i, wgl_sum_t sum)
@@ -271,11 +269,10 @@ uint8_t wgl_run_operation(const wgl_model_t *m, uint32_t i)
     (void)wgl_read_operation(m, i, &c.op);
     for (k = 0; k < c.op.n; k++) {
         (void)wgl_read_tensor(m, c.op.in[k], &c.t[k]);
-        if (c.t[k].kind == WGL_WEIGHTS)
-            c.x[k] = m->file + m->weights_start + c.t[k].offset;
-        else
-            c.x[k] = m->memory + (c.t[k].kind == WGL_STATE ? m->arena_size : 0) + c.t[k].offset;
+        c.x[k] = wgl_data(m, c.op.in[k]);
     }
+    if (m->learn != NULL) /* a trainable LINEAR reads what has been learned, not the file */
+        (void)wgl_learned(m, i, &c.x[1], &c.x[2]);
     (void)wgl_read_tensor(m, c.op.out, &c.y);
     c.out = m->memory + (c.y.kind == WGL_STATE ? m->arena_size : 0) + c.y.offset;
     c.scale.wide = (c.op.flags & WGL_WIDE) != 0;

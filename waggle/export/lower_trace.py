@@ -14,6 +14,7 @@ from waggle.tensor import Tensor
 from .lower_attention import self_attention
 from .lower_builder import GraphWriter, Value
 from .lower_layers import activation, conv, dropout, embedding, embedding_sum, flatten, linear, pool
+from .lower_learn import Learn, trainable_modules
 from .lower_ops import MathOps
 from .lower_recurrent import gru, rnn
 from .lower_scale import ExportError
@@ -51,7 +52,9 @@ class _Recorder:
 class Lowering(MathOps):
     """The object that `export_steps` gets as `g`."""
 
-    def __init__(self, model: nn.Module, name: str) -> None:
+    def __init__(self, model: nn.Module, name: str, learn: Learn | None = None) -> None:
+        self.learn = learn
+        self.trainable = trainable_modules(model, learn)
         self.writer = GraphWriter()
         self.name = name
         self.names = {id(m): n for n, m in model.named_modules()}

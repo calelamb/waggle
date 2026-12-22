@@ -6,8 +6,9 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .checks import REQUANT_OPS, validate
+from .checks import REQUANT_OPS, FormatError, validate
 from .graph import RELU, DType, Kind, Op, Operation, Program, Tensor, assemble
+from .lower_learn import Learn, Trained, learn_records
 from .lower_scale import ExportError, multipliers
 
 
@@ -15,17 +16,14 @@ from .lower_scale import ExportError, multipliers
 class Value:
     """A tensor of the program as the lowering sees it. Real value = scale times stored number.
 
-    bound: no stored number is larger in size. row_sum: no row's sizes add up to more (after softmax).
     deferred: the scale is not decided, a ReLU that follows decides it.
     """
 
     tensor: int
     shape: tuple[int, ...]
     scale: float = 1.0
-    bound: int = 127
     dtype: DType = DType.I8
     kind: Kind = Kind.ARENA
-    row_sum: int | None = None
     deferred: bool = False
 
 
@@ -40,6 +38,7 @@ class Record:
     ratios: tuple[float, ...] = ()
     flags: int = 0
     params: tuple[int, ...] = ()
+    learn: Trained | None = None    # a LINEAR that goes on learning
 
 
 class GraphWriter:
@@ -65,15 +64,15 @@ class GraphWriter:
         self.values[index] = values
         return index
 
-    def input(self, dtype: DType, shape: Sequence[int], scale: float, bound: int = 127) -> Value:
+    def input(self, dtype: DType, shape: Sequence[int], scale: float) -> Value:
         index = self.tensor(dtype, shape, Kind.ARENA, scale)
         self.inputs.append(index)
-        return Value(index, tuple(shape), scale, bound, dtype)
+        return Value(index, tuple(shape), scale, dtype)
 
     def emit(
         self, code: Op, inputs: Sequence[Value | int], shape: Sequence[int], where: str, scale: float | None = 1.0,
         ratios: Sequence[float] = (), dtype: DType = DType.I8, flags: int = 0, params: Sequence[int] = (),
-        bound: int = 127, into: Value | None = None, row_sum: int | None = None,
+        into: Value | None = None,
     ) -> Value:
         """One operation. `ratios` are the factors from the sum to the result, for a scale of 1.
 
@@ -91,7 +90,7 @@ class GraphWriter:
         if deferred:
             self.deferred.add(output)
         kind = into.kind if into else Kind.ARENA
-        return Value(output, tuple(int(d) for d in shape), scale, bound, dtype, kind, row_sum, deferred)
+        return Value(output, tuple(int(d) for d in shape), scale, dtype, kind, deferred)
 
     def reshape(self, value: Value, shape: Sequence[int]) -> Value:
         """The same bytes with another shape. Costs nothing."""
@@ -102,7 +101,11 @@ class GraphWriter:
             raise ExportError(f"the shape {value.shape} can't become {shape}")
         index = self.tensor(value.dtype, shape, value.kind, value.scale)
         self.aliases[index] = value.tensor
-        return replace(value, tensor=index, shape=shape, row_sum=None)
+        return replace(value, tensor=index, shape=shape)
+
+    def mark_trainable(self, info: Trained) -> None:
+        """The operation just written goes on learning on the device."""
+        self.records[-1] = replace(self.records[-1], learn=info)
 
     # ---- finishing ----
 
@@ -142,12 +145,14 @@ class GraphWriter:
             shift, (mult,) = multipliers(record.ratios, record.where)
         return Operation(record.code, inputs, renumber[record.output], record.flags, shift, mult, params)
 
-    def finish(self, outputs: Sequence[Value]) -> Program:
+    def finish(self, outputs: Sequence[Value], learn: Learn | None = None) -> Program:
         """Fuse, drop what nothing uses, pick mult and shift, plan the memory and check the program."""
         wanted = [v.tensor for v in outputs]
         records = self._fuse_relu(wanted)
+        learned = learn_records(self, records, wanted, learn)
         used = set(self.inputs) | set(wanted)
         used |= {i for r in records for i in (*r.inputs, r.output)}
+        used |= {r.table for r in learned if r.table != 0xFFFF}
         for index in list(used):
             while index in self.aliases:
                 index = self.aliases[index]
@@ -157,6 +162,7 @@ class GraphWriter:
             raise ExportError("a layer before a ReLU passes its result to something else as well; "
                               "give that layer its own observer by not sharing it between Sequentials")
         renumber = {old: new for new, old in enumerate(sorted(used))}
+        learned = [replace(r, table=renumber.get(r.table, r.table)) for r in learned]
         program = assemble(
             [self.tensors[i] for i in sorted(used)],
             [self._operation(r, renumber) for r in records],
@@ -164,8 +170,12 @@ class GraphWriter:
             [renumber[i] for i in wanted],
             {renumber[i]: v for i, v in self.values.items() if i in used},
             {renumber[i]: renumber[j] for i, j in self.aliases.items() if i in used},
+            learned,
         )
-        return validate(program)
+        try:  # the exporter proves as it goes; this is the second wall
+            return validate(program)
+        except FormatError as error:
+            raise ExportError(f"the runtime would refuse this program: {error}") from error
 
 
 __all__ = ["GraphWriter", "Record", "Value"]

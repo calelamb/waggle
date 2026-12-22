@@ -23,7 +23,7 @@ def _start(g: Lowering, module: nn.Module, v: Value, where: str) -> tuple[Value,
     if int(np.prod(v.shape)) != module.input_size or v.dtype != DType.I8:
         raise ExportError(f"{where}: one step takes {module.input_size} int8 values, gets {v.shape}")
     index = g.writer.tensor(DType.I8, (module.hidden_size,), Kind.STATE, STATE_SCALE)
-    state = Value(index, (module.hidden_size,), STATE_SCALE, 127, DType.I8, Kind.STATE)
+    state = Value(index, (module.hidden_size,), STATE_SCALE, DType.I8, Kind.STATE)
     return g.reshape(v, (module.input_size,)), state
 
 
