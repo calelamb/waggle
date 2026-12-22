@@ -6,7 +6,7 @@ arithmetic of the learning step:
   int16     Waggle's rule: int16 master weights behind the int8 weights (DESIGN.md, section 11)
   int8      W-005's long shot: the same rule without masters, the int8 weights changed directly
 
-    python experiments/learning_int_vs_float.py          # about a minute
+    python experiments/learning_int_vs_float.py          # about 30 s
 """
 from __future__ import annotations
 
@@ -94,18 +94,23 @@ def float_accuracy(program, stream, test, epochs: int, lr: float) -> float:
 
 
 def main() -> None:
-    print("seed  lr     passes  before  float   int16   int8 (no masters)")
+    print("seed  lr      passes  before  float   int16   int8 (no masters)")
+    gaps = []
     for seed in (0, 1):
-        for lr in (0.02, 0.05):
+        for lr in (0.002, 0.005, 0.01, 0.02, 0.05):
             program = program_for(seed, lr)
             stream, test = HAND.handwritten(200, seed=100 + seed), HAND.handwritten(500, seed=200 + seed)
             before = HAND.accuracy(program, None, *test)
-            for epochs in (1, 3):
+            for epochs in (1, 3, 10):
                 found = (float_accuracy(program, stream, test, epochs, lr),
                          integer_accuracy(program, stream, test, epochs, learn._update),
                          integer_accuracy(program, stream, test, epochs, no_masters))
-                print(f"{seed:4d}  {lr:<5}  {epochs:6d}  {before:.3f}   " + "   ".join(f"{a:.3f}" for a in found),
+                gaps.append((found[0] - found[1], found[1] - found[2]))
+                print(f"{seed:4d}  {lr:<6}  {epochs:6d}  {before:.3f}   " + "   ".join(f"{a:.3f}" for a in found),
                       flush=True)
+    worst = max(gaps)
+    print(f"{len(gaps)} settings. int16 behind float by at most {max(g[0] for g in gaps):.3f}; "
+          f"ahead of it by up to {-min(g[0] for g in gaps):.3f}. int8 behind int16 by up to {max(g[1] for g in gaps):.3f}")
     print(f"measured on {common.machine()}")
 
 
