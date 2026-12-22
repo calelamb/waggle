@@ -169,7 +169,7 @@ The kernels have a portable version in `kernels.c`. `runtime/ez80/` replaces the
 
 ## 8. The machine model
 
-`waggle/devices/ti84ce.toml`: free RAM, flash, clock, largest file, and for each operation `cycles = a + b · outputs + c · multiplications`, by dtype. The numbers come from the emulated processor (`runtime/ti84ce/bench`), and the file says when and how they were measured. `wg.device.report` prints a table and says what doesn't fit. Without measured numbers it says "estimate".
+`waggle/devices/ti84ce.toml`: clock, RAM a program can use, largest AppVar, and for each operation and weight dtype `cycles ≈ a + b · outputs + c · terms + d · calls` (calls: window rows and softmax rows), with the fit error. The numbers come from the emulated processor (`targets/ti84ce/measure.py` regenerates them), and the file says when and how they were measured, and where each limit comes from. `wg.device.report(program)` (or `waggle report model.wgl`) prints a table per operation and says what doesn't fit; `waggle bench model.wgl` runs the model on the emulated eZ80 and prints the cycles it took. Without measured numbers a device says "estimate".
 
 ## 9. Roadmap
 
