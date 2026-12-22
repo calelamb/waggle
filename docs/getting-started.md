@@ -76,9 +76,17 @@ waggle run digits.wgl --input x.npy --both  # five digits, both engines, compare
 
 An input file with one more dimension in front, as `x.npy` here, means one call per row. A recurrent model keeps its state from one row to the next.
 
+Before you send it anywhere:
+
+```sh
+waggle report digits.wgl                    # fits on a TI-84 Plus CE? ms per run, from measured cycles
+waggle prove digits.wgl --around x.npy --flips 1   # can one wrong pixel change any of the five answers?
+```
+
 ## Where to go next
 
-- [`examples/`](../examples/README.md): digits, a next-letter model and a GRU that follows a wave.
+- [`examples/`](../examples/README.md): digits, a next-letter model, a GRU that follows a wave, learning on the device, a proof about a thermostat, and a search for the best model in a budget.
+- [Proofs](proofs.md), [fitting to a budget](fit.md), [a new chip](new-chip.md)
 - [Python API](python-api.md)
 - [C runtime](c-runtime.md)
 - [The `.wgl` file format](file-format.md)

@@ -90,9 +90,30 @@ The reference for the C runtime.
 
 - `run(program, *inputs, trace=None)` runs once with an empty state.
 - `Interpreter(program)` keeps the state: `.run(*inputs)`, `.reset()`, `.tensor_bytes(index)`, `.read(index)`.
+- Learning, the same bytes as the C runtime's: `.learn_start()`, `.learn_resume(block)`, `.learn(target)` after a run, `.learn_guarded(batch_inputs, batch_targets, kept_inputs, kept_targets)`, `.learn_block()`, `.steps`, `.skipped`, `.receipt`.
 - `quantize_input(value, dtype, scale)`: floating point values are divided by the scale and rounded; whole-number arrays are taken as stored numbers.
 
 Outputs are the stored whole numbers. Multiply by `program.tensors[program.outputs[0]].scale` for real values.
+
+## Learning on the device (`waggle.learn`, `waggle.export.Learn`)
+
+`compile_model(..., learn=Learn(["0", "2"], lr=0.05))` lets the named LINEAR layers (names as in `named_modules`) learn on the device. `with_learned(program, block)` from `waggle.export` gives a program with the learned weights frozen in. `waggle.learn.verify(program, block, inputs, targets)` replays a log and returns `Verdict(same, steps, first_difference)`; `waggle.learn.Log` collects one. DESIGN.md, sections 11 and 13.
+
+## Will it fit? (`waggle.device`, also `wg.device`)
+
+`report(program, device="ti84ce", extra_ram=0)` returns a `Report`: cycles and ms per operation and in all, RAM and file bytes against the device's limits, `fits`, and how good the cost model is. `device` is a known name (`devices()` lists them) or the path of a table written by `waggle probe read`.
+
+## Proofs (`waggle.prove`, also `wg.prove`)
+
+`prove(program, domain, property, state="fresh", seconds=60, nodes=100_000, enumerate_below=4096)` returns a `Verdict` with `status` ("proved", "false" or "unknown"), `counterexample`, `certificate`, `points`, `nodes` and `seconds`. Sets: `Box(lo, hi)`, `Box.around(program, x, eps)`, `Box.all(program)`, `Points(arrays)`, `Points.flips(x, k, low, high)`. Properties: `Class(c)`, `Never(c)`, `Range(lo, hi, output=0)`, `Where(fn)`. `check(program, domain, property, certificate)` replays a proof; `bounds(program, box)` and `evaluate(program, batch)` are the two parts it trusts. See [proofs](proofs.md).
+
+## The best model for a budget (`waggle.fit`, also `wg.fit`)
+
+`search(build, candidates, train=, test=, example=, epochs=, fine=, device="ti84ce", budget=Budget(ms=, ram=, file=), lr=1e-2, seed=0, learn=None, holdout=None)` returns a `Result` with `rows`, `front` and `best`; each row has its compiled `program`. `grid(**lists)` makes the candidates. See [fitting to a budget](fit.md).
+
+## A new chip (`waggle.probe`)
+
+`make.write_project(folder, samples=30, seed=0, repeat=5, ram=16384)` writes the C project; `read.parse(text)` and `read.table(log, name, ram=, file=, title=)` turn its output into a device table. The command line does the same. See [a new chip](new-chip.md).
 
 ## The C runtime from Python (`waggle.runtime.host`)
 
@@ -100,4 +121,4 @@ Outputs are the stored whole numbers. Multiply by `program.tensors[program.outpu
 
 ## Command line
 
-`waggle info | check | run | report | pack | bench MODEL.wgl`, and `waggle COMMAND --help`. `report`, `pack` and `bench` are for the calculator target. Exit codes: 0 done; 1 refused, does not fit, or C and Python differ; 2 could not be carried out.
+`waggle info | check | run | report | pack | bench | learned | prove MODEL.wgl`, `waggle probe make|read`, and `waggle COMMAND --help`. `pack` and `bench` are for the calculator target. `prove` exits 0 if everything was proved, 1 if anything was refuted, 3 if anything is unknown. Exit codes: 0 done; 1 refused, does not fit, or C and Python differ; 2 could not be carried out.
