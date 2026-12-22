@@ -324,6 +324,16 @@ Result:         Refuted, 2 of 8; the half-bound baseline 3 of 8, one stream 3 of
 Surprise:       Seed 7 passed the worst of 4 streams and still lost 4.3 on a fifth: resamples of the same 200 samples spread less than new samples do. A bound of 3 points on 300 printed test digits is close to what one stream's luck moves. The tool can't make that promise; it can only measure it on the stand-in, more often refusing than wrongly promising when judged on several streams.
 Next:           `fit.learning` keeps `streams` (fewer broken promises, more refusals) and its docs say what was measured. A real fix needs the spread of new samples, which the engineer doesn't have; a larger stand-in, or the bound on a confidence interval, are the candidates. Not now.
 
+### W-033  Part of what moved was the ruler                                status: proposed
+Claim:          With 2,000 printed test digits in place of 300 (and the same 8 seeds, 9 settings and one stream), the setting `fit.learning` picks keeps the 3-point bound on the print on a second stream on at least 7 of the seeds where it picks anything.
+Why it might be true: two learned models are compared on the same test digits, and with 300 of them the gap between two streams is measured to about 1.5 points; the misses in W-032 were 0.3 to 1.3 points over.
+Prediction:     Claude p=0.30. Against it: W-031's seed 2 moved 4 points, far more than the ruler; part of the spread is real, and a better ruler only shows it more clearly.
+Cheapest test:  `experiments/learning_transfer.py` with keep_test of 2,000. About 15 minutes on the twin.
+Kill criterion: the bound broken on 2 or more of the seeds where a setting is picked.
+Result:
+Surprise:
+Next:
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
