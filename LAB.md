@@ -213,15 +213,15 @@ Result:         Refuted (experiments/probe_host.py --repeat 2000 --launches 30; 
 Surprise:       The warm-up half worked: two of three models became steady, and twice as fast as any launch with 5 repeats (next letter 3,500 against 7,250 ns), which supports the clock explanation of W-017 and W-020 (still believed, not measured directly). But warm, a single small operation takes less than one tick of the Mac's timer (about 42 ns), so a quarter of the samples read 0 and the fitted table is far too cheap. The probe's "fewest ticks of single runs" fits a microcontroller with a cycle counter; it does not fit a fast computer with a coarse clock.
 Next:           For fast machines, time a loop of runs and divide, and warm up first. docs/new-chip.md now says the probe is for chips with a fine timer. Not a priority: the targets are microcontrollers.
 
-### W-022  With assembly kernels, fewer bits pay off in time      status: proposed
+### W-022  With assembly kernels, fewer bits pay off in time      status: refuted
 Claim:          Rerunning example 06 with the cost table of the assembly kernels (ti84ce.toml as measured on the merged runtime, 2026-12-22), at least one int4 or ternary candidate is undominated on accuracy and time alone (no other candidate that fits is at least as accurate and at least as fast, and better in one).
 Why it might be true: per multiply-add int4 is now 147 cycles and ternary 136 against int8's 128 (W-009), so the time gap at equal width almost closes, and a narrow format could buy a wider layer.
 Prediction:     Claude p=0.20. Against it: at equal width int8 is still a little faster and clearly more accurate (W-016: 0.913 against 0.853 and 0.717 at width 16), and these models are small enough that each operation's fixed cost (about 100,000 cycles) dominates, so width is cheap in int8 too.
 Cheapest test:  example 06, then check the front on (accuracy, ms). A minute.
 Kill criterion: every candidate undominated on (accuracy, ms) is int8.
-Result:
-Surprise:
-Next:
+Result:         Refuted (example 06's search with the assembly cost table, seed 0, M3 Max for training, cycles from the emulated eZ80). The budget, the hand-picked model's time, fell from 55.41 ms to 14.51 ms (3.8 times faster with the assembly). Undominated on (accuracy, ms): int8 at widths 8, 16 and 24 only. At every width int8 is still the fastest (width 16: int8 11.28 ms, ternary 12.15, int4 12.23) and the most accurate. Best: int8 35 -> 24 -> 10, 0.927 (0.912 on 3,000 held-out digits) in 13.30 ms, against the hand-picked 0.897 (0.904) in 14.51 ms.
+Surprise:       The multiply-adds are no longer the cost. In the fitted table a LINEAR costs about 100,000 cycles before it does anything (a = 99,923) and 6,893 per output; a multiply-add is about 120. For the width-8 model that is, by the table: fixed costs 56% of the 9.26 ms, per-output work 28%, multiply-adds 10%. Making the products 5 times faster moved the bottleneck to bookkeeping.
+Next:           Find where the 100,000 cycles per operation go (the per-step checks of wgl_step, reading tensor records from flash, 32-bit arithmetic) and the 6,900 per output (requant, the bias in 24 bits, pointer setup). A cycle profile of one LINEAR on the emulator answers it.
 
 ## Scoreboard
 
@@ -243,14 +243,15 @@ Next:
 | W-018 | 0.25 | refuted |
 | W-020 | 0.45 | refuted |
 | W-021 | 0.50 | refuted |
+| W-022 | 0.20 | refuted |
 
-Sixteen cards are settled: 6 confirmed, 10 refuted. The probabilities add up to 8.4, so Claude expected about 8 to come true and 6 did. Brier score 0.15 (always saying 0.5 would score 0.25).
+Seventeen cards are settled: 6 confirmed, 11 refuted. The probabilities add up to 8.6, so Claude expected about 9 to come true and 6 did. Brier score 0.145 (always saying 0.5 would score 0.25).
 
 | Claude's p | Cards | Came true |
 |---|---|---|
 | 0.70 to 0.90 | W-001, W-002, W-003, W-012 | 4 of 4 |
 | 0.50 to 0.60 | W-004, W-009, W-013, W-014, W-015, W-021 | 2 of 6 |
 | 0.40 to 0.45 | W-011, W-017, W-020 | 0 of 3 |
-| 0.10 to 0.25 | W-005, W-016, W-018 | 0 of 3 |
+| 0.10 to 0.25 | W-005, W-016, W-018, W-022 | 0 of 4 |
 
-The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 2 times in 12, at a mean prediction of 0.43. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 3), which says nothing about the low end yet.
+The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 2 times in 12, at a mean prediction of 0.43. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 4), which says nothing about the low end yet.
