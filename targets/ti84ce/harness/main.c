@@ -1,9 +1,15 @@
 /* Runs a list of models from flash on the eZ80 and leaves what happened in RAM. Driven by waggle/targets/ti84ce.py,
- * which also describes the two formats below (keep them in step with _ti84ce_jobs.py). There is no TI code here.
+ * which also describes the two formats below (keep them in step with _ti84ce_jobs.py and _ti84ce_learn.py).
+ * There is no TI code here.
+ *
+ * A job either runs a model, or lets it learn: LEARN takes one run and one wgl_learn for each example, GUARD calls
+ * wgl_learn_guarded. Such a job has calls = 1, and its one "call" holds all the examples (input bytes, then the
+ * target byte); for GUARD each call of the runtime is n u16, k u16, the n batch examples and the k kept ones.
  *
  * Memory, in bare metal where nothing else runs:
  *   jobs      flash 0x100000: models and inputs stay in flash, as an archived AppVar would
- *   arena     LCD RAM 0xD40000, 153,600 bytes, used as plain RAM (same chip and wait states as the rest)
+ *   arena     LCD RAM 0xD40000, 153,600 bytes, used as plain RAM (same chip and wait states as the rest);
+ *             a learning job has the model's memory, then the learn memory, then (GUARD) as much again as spare
  *   results   RAM 0xD06000 to 0xD13FD8
  */
 #include <stdint.h>
@@ -20,7 +26,7 @@
 #define TIMER (*(volatile uint32_t *)0xF20000)       /* timer 1 */
 #define CONTROL (*(volatile uint32_t *)0xF20030)
 
-enum { TRACE = 1, OUTPUTS = 2, PROFILE = 4, OPEN_ONLY = 8 };
+enum { TRACE = 1, OUTPUTS = 2, PROFILE = 4, OPEN_ONLY = 8, LEARN = 16, GUARD = 32 };
 enum { TOO_BIG = 200, BAD_JOB = 201 };               /* harness reasons, beside the WGL_E_ ones */
 #define DONE 0x57474C44ul                            /* written last */
 
@@ -145,17 +151,108 @@ static void call_whole(const job_t *job, const uint8_t *inputs)
     put("\0\0", 2);
 }
 
+static void put_block(const uint8_t *block, uint32_t n)
+{
+    put32(n);
+    put(block, n);
+}
+
+/* One run and one learning step for each example. Leaves, for each: the two reasons and the two times, then the
+   outputs (OUTPUTS) and the learn memory (TRACE); at the end the learn memory. */
+static void learn_job(const job_t *job)
+{
+    uint8_t *block = ARENA + wgl_memory(&model);
+    uint32_t bytes = wgl_learn_memory(&model), size = 0, left;
+    const uint8_t *example = job->inputs;
+    uint8_t i, reason = wgl_learn_start(&model, block);
+    put8(reason);
+    if (reason != WGL_OK)
+        return;
+    for (i = 0; i < model.n_inputs; i++)
+        size += wgl_input_size(&model, i);
+    for (left = job->input_bytes / (size + 1); left > 0; left--, example += size + 1) {
+        uint8_t ran, learned;
+        uint32_t run_cycles, learn_cycles;
+        load_inputs(example);
+        restart();
+        ran = wgl_run(&model);
+        run_cycles = elapsed();
+        restart();
+        learned = wgl_learn(&model, example[size]);
+        learn_cycles = elapsed();
+        put8(ran);
+        put8(learned);
+        put32(run_cycles);
+        put32(learn_cycles);
+        if (job->flags & OUTPUTS)
+            put_outputs();
+        if (job->flags & TRACE)
+            put_block(block, bytes);
+    }
+    put_block(block, bytes);
+}
+
+/* Guarded calls, one after the other on the same learn memory. Leaves, for each: the reason, accepted, the time
+   and the learn memory. */
+static void guard_job(const job_t *job)
+{
+    uint8_t *block = ARENA + wgl_memory(&model);
+    uint32_t bytes = wgl_learn_memory(&model), size = 0;
+    const uint8_t *p = job->inputs, *end = p + job->input_bytes;
+    uint8_t i, reason = wgl_learn_start(&model, block);
+    put8(reason);
+    if (reason != WGL_OK)
+        return;
+    for (i = 0; i < model.n_inputs; i++)
+        size += wgl_input_size(&model, i);
+    while (p < end) {
+        uint16_t n = wgl_rd16(p), k = wgl_rd16(p + 2);
+        const uint8_t *batch = p + 4, *kept = batch + n * (size + 1);
+        bool accepted = false;
+        uint32_t took;
+        p = kept + k * (size + 1);
+        restart();
+        reason = wgl_learn_guarded(&model, batch, n, kept, k, block + bytes, &accepted);
+        took = elapsed();
+        put8(reason);
+        put8(accepted);
+        put32(took);
+        put_block(block, bytes);
+    }
+}
+
+/* Do the examples of a GUARD job end where the job does? */
+static bool guards_fit(const job_t *job, uint32_t size)
+{
+    uint32_t at = 0;
+    while (at + 4 <= job->input_bytes) {
+        uint32_t examples = (uint32_t)wgl_rd16(job->inputs + at) + wgl_rd16(job->inputs + at + 2);
+        at += 4 + examples * (size + 1);
+    }
+    return at == job->input_bytes;
+}
+
 static uint8_t open_job(const job_t *job)
 {
-    uint32_t inputs = 0;
+    uint32_t inputs = 0, needed;
+    bool fits;
     uint8_t i, reason = wgl_open(&model, job->model, job->model_bytes);
     if (reason != WGL_OK || (job->flags & OPEN_ONLY))
         return reason;
-    if (wgl_memory(&model) > ARENA_BYTES)
+    needed = wgl_memory(&model);
+    if (job->flags & (LEARN | GUARD))
+        needed += wgl_learn_memory(&model) * (job->flags & GUARD ? 2 : 1);
+    if (needed > ARENA_BYTES)
         return TOO_BIG;
     for (i = 0; i < model.n_inputs; i++)
         inputs += wgl_input_size(&model, i);
-    if (inputs != job->input_bytes)
+    if (job->flags & LEARN)
+        fits = job->input_bytes % (inputs + 1) == 0;
+    else if (job->flags & GUARD)
+        fits = guards_fit(job, inputs);
+    else
+        fits = inputs == job->input_bytes;
+    if (!fits)
         return BAD_JOB;
     wgl_start(&model, ARENA);
     return WGL_OK;
@@ -167,6 +264,14 @@ static void run_job(const job_t *job)
     put8(reason);
     if (reason != WGL_OK || (job->flags & OPEN_ONLY))
         return;
+    if (job->flags & LEARN) {
+        learn_job(job);
+        return;
+    }
+    if (job->flags & GUARD) {
+        guard_job(job);
+        return;
+    }
     for (call = 0; call < job->calls; call++) {
         const uint8_t *inputs = job->inputs + call * job->input_bytes;
         if (job->flags & (TRACE | PROFILE))

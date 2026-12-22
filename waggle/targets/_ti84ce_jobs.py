@@ -1,4 +1,7 @@
-"""The jobs the harness (targets/ti84ce/harness/main.c) reads, the results it leaves, and the emulator run."""
+"""The jobs the harness (targets/ti84ce/harness/main.c) reads, the results it leaves, and the emulator run.
+
+The jobs that learn, and what they leave behind, are in _ti84ce_learn.py.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ._ti84ce_build import FLASH_BYTES, Build, TargetError, emulator
+from ._ti84ce_learn import GUARD, LEARN, Guarded, Step, read_learning
 
 TRACE, OUTPUTS, PROFILE, OPEN_ONLY = 1, 2, 4, 8
 TOO_BIG, BAD_JOB = 200, 201
@@ -28,6 +32,7 @@ class Job:
     flags: int = OUTPUTS
     repeat: int = 1
     n_outputs: int = 0
+    examples: int = 0                  # LEARN: how many examples, GUARD: how many guarded calls
 
     def pack(self) -> bytes:
         sizes = {len(c) for c in self.calls} or {0}
@@ -50,6 +55,10 @@ class Call:
 class Answer:
     reason: int
     calls: list[Call]
+    start: int = 0                     # LEARN and GUARD: what wgl_learn_start answered
+    steps: list[Step] = field(default_factory=list)       # LEARN: one per example
+    guards: list[Guarded] = field(default_factory=list)   # GUARD: one per guarded call
+    block: bytes = b""                 # LEARN: the learn memory after the last example
 
 
 class _Reader:
@@ -90,7 +99,10 @@ def parse(data: bytes, jobs: list[Job]) -> list[Answer]:
     for job in jobs:
         reason = r.number(1)
         ran = reason == 0 and not job.flags & OPEN_ONLY
-        answers.append(Answer(reason, [_read_call(r, job) for _ in job.calls] if ran else []))
+        if ran and job.flags & (LEARN | GUARD):
+            answers.append(Answer(reason, [], *read_learning(r, job)))
+        else:
+            answers.append(Answer(reason, [_read_call(r, job) for _ in job.calls] if ran else []))
     return answers
 
 

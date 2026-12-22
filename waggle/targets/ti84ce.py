@@ -5,6 +5,17 @@
         result = ti84ce.run(program.to_bytes(), [input_bytes])
         result.outputs, result.error, result.cycles
 
+On-device learning (DESIGN.md, sections 11 and 13) runs there too:
+
+        learned = ti84ce.learn(program.to_bytes(), [(input_bytes, target), ...])
+        learned.block, [step.learn_cycles for step in learned.steps]
+        guarded = ti84ce.learn_guarded(program.to_bytes(), [(batch_pairs, kept_pairs), ...])
+        [(call.accepted, call.block) for call in guarded.calls]
+
+The model's memory, the learn memory and, for guarded learning, a second learn memory's worth of spare share the
+harness's 153,600 bytes of LCD RAM; what comes back (the learn memory, and ten bytes per step) shares 57,304
+bytes of results.
+
 The processor is emulated cycle by cycle (cemu-headless, revision M hardware) with a stub boot ROM that has no TI
 code. The screen's memory traffic is not modelled, so every time is a floor. Set WAGGLE_CEDEV and WAGGLE_CEMU.
 """
@@ -17,9 +28,12 @@ from ..export.checks import FormatError
 from ..export.fileformat import from_bytes
 from ._ti84ce_build import KERNELS, Build, TargetError, build, missing
 from ._ti84ce_jobs import BAD_JOB, OPEN_ONLY, OUTPUTS, PROFILE, TOO_BIG, TRACE, Answer, Call, Job, execute
+from ._ti84ce_learn import GUARD, LEARN, Guarded, Pair, Step, guard_job, learn_job
 
 __all__ = ["KERNELS", "Result", "TargetError", "available", "build", "missing", "run", "Job", "Call", "Answer", "execute",
-           "TRACE", "OUTPUTS", "PROFILE", "OPEN_ONLY", "TOO_BIG", "BAD_JOB"]
+           "TRACE", "OUTPUTS", "PROFILE", "OPEN_ONLY", "TOO_BIG", "BAD_JOB",
+           "LEARN", "GUARD", "learn", "learn_guarded", "learn_job", "guard_job", "LearnResult", "GuardResult",
+           "Step", "Guarded"]
 
 
 @dataclass(frozen=True)
@@ -69,3 +83,48 @@ def run(model: bytes, inputs: list[bytes], repeat: int = 1, kernels: str = "asm"
     call = answer.calls[0]
     outputs = [] if call.error else call.outputs
     return Result(outputs, call.error, round(call.cycles / repeat), built.code_bytes)
+
+
+@dataclass(frozen=True)
+class LearnResult:
+    error: int               # 0, or why the model was refused or wgl_learn_start failed
+    steps: list[Step]        # one per example: the reasons of wgl_run and wgl_learn, and their cycles
+    block: bytes             # the learn memory afterwards
+    code_bytes: int
+
+
+@dataclass(frozen=True)
+class GuardResult:
+    error: int               # 0, or why the model was refused or wgl_learn_start failed
+    calls: list[Guarded]     # one per guarded call: reason, accepted, cycles, the learn memory afterwards
+    code_bytes: int
+
+
+# Emulated time a learning job may take: a step of a few thousand weights is about a second of the calculator's.
+LEARNING_LIMIT_MS = 3_600_000
+
+
+def _learning(job: Job, kernels: str, limit_ms: int) -> tuple[Answer, Build]:
+    built = build(kernels)
+    (answer,), _ = execute(built, [job], limit_ms)
+    if answer.reason in (TOO_BIG, BAD_JOB):
+        raise TargetError("the model and its learn memory need more than the harness has" if answer.reason == TOO_BIG
+                          else "the examples do not fit the model")
+    return answer, built
+
+
+def learn(model: bytes, examples: list[Pair], kernels: str = "asm",
+          limit_ms: int = LEARNING_LIMIT_MS) -> LearnResult:
+    """wgl_learn_start, then wgl_run and wgl_learn(target) for every (input bytes, target) pair.
+
+    The input bytes are all inputs of the model, joined. A step that fails is recorded and the next one is taken.
+    """
+    answer, built = _learning(learn_job(model, examples), kernels, limit_ms)
+    return LearnResult(answer.reason or answer.start, answer.steps, answer.block, built.code_bytes)
+
+
+def learn_guarded(model: bytes, calls: list[tuple[list[Pair], list[Pair]]], kernels: str = "asm",
+                  limit_ms: int = LEARNING_LIMIT_MS) -> GuardResult:
+    """wgl_learn_start, then one wgl_learn_guarded for every (batch, kept) of (input bytes, target) pairs."""
+    answer, built = _learning(guard_job(model, calls), kernels, limit_ms)
+    return GuardResult(answer.reason or answer.start, answer.guards, built.code_bytes)
