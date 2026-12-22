@@ -13,3 +13,4 @@ dist/
 # eZ80 toolchain and emulator live outside the repo (see docs/targets/ti84ce.md)
 external/
 *.rom
+.claude/
