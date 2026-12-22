@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "waggle"
+version = "0.1.0"
+description = "Machine learning for very small computers, with an interface that feels like PyTorch"
+requires-python = ">=3.11"
+dependencies = ["numpy"]
+
+[tool.setuptools.packages.find]
+include = ["waggle*"]
+
+[tool.setuptools.package-data]
+"waggle" = ["devices/*.toml"]

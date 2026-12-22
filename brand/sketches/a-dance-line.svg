@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Sketch A: the dance as one line</title>
+  <g fill="none" stroke-width="36" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#1B1B1F" d="M256 160A96 96 0 0 0 64 160V352A96 96 0 0 0 256 352M256 160A96 96 0 0 1 448 160V352A96 96 0 0 1 256 352"/>
+    <path stroke="#B86E00" d="M256 352L224 320L288 272L224 224L256 192V160"/>
+  </g>
+</svg>

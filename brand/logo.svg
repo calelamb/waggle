@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="710" height="191" viewBox="0 0 710 191" role="img" aria-label="Waggle">
+  <title>Waggle</title>
+  <g transform="translate(15.68 15.5) scale(0.3125)">
+    <g fill="none" stroke-width="48" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke="#1B1B1F" d="M112.26 336.29A104 144 30 0 1 65.59 172.43A104 144 30 0 1 225.82 73.66M399.74 175.71A104 144 30 0 1 446.41 339.57A104 144 30 0 1 286.18 438.34"/>
+      <path stroke="#C07800" d="M196.11 447.74C200.77 439.66 205.44 431.58 210.11 423.49C235.87 378.87 164.13 327.12 189.89 282.5C215.65 237.88 296.35 274.12 322.11 229.5C347.87 184.88 276.13 133.13 301.89 88.51C306.56 80.42 311.23 72.34 315.89 64.26"/>
+    </g>
+  </g>
+  <g transform="translate(208.86 61.5)">
+    <g fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke="#1B1B1F" d="M0 0V46A18 18 0 0 0 36 46V12M36 46A18 18 0 0 0 72 46V0M94 32A32 32 0 1 0 158 32A32 32 0 1 0 94 32M158 0V64M187 32A32 32 0 1 0 251 32A32 32 0 1 0 187 32M251 0V70A32 28 0 0 1 219 98H204.92M280 32A32 32 0 1 0 344 32A32 32 0 1 0 280 32M344 0V70A32 28 0 0 1 312 98H297.92M377 -30V64M406 32H470A32 32 0 1 0 460.63 54.63"/>
+    </g>
+  </g>
+</svg>

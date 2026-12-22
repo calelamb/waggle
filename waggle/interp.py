@@ -1,0 +1,214 @@
+"""The integer interpreter: the reference for the C runtime.
+
+It uses the same memory layout as the runtime (one arena and one state, tensors at their offsets), so
+shared places and leftovers from the run before behave exactly as on the calculator.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import numpy as np
+
+from .export.checks import validate
+from .export.graph import CAUSAL, LIMITS, RELU, WIDE, DType, Kind, Op, Operation, Program, pack, unpack
+
+SUM_LIMIT = (1 << 22) - 1    # a sum outside of this (the exporter rules it out) is cut off before scaling
+
+NUMPY_TYPES = {DType.I8: np.int8, DType.I16: np.int16, DType.I24: np.int32, DType.U8: np.uint8,
+               DType.I4: np.int8, DType.T2: np.int8}
+
+
+def round_shift(a: np.ndarray, op: Operation) -> np.ndarray:
+    """(a + half) >> shift, then clamped. `>>` rounds down, also for negative numbers."""
+    low, high = (-32767, 32767) if op.flags & WIDE else (0 if op.flags & RELU else -127, 127)
+    return np.clip((np.asarray(a, dtype=np.int64) + (1 << (op.shift - 1))) >> op.shift, low, high)
+
+
+def requant(a: np.ndarray, op: Operation) -> np.ndarray:
+    """From a sum back to 8 (or 16) bits."""
+    return round_shift(np.clip(a, -SUM_LIMIT, SUM_LIMIT) * op.mult, op)
+
+
+def _bias(x: list[np.ndarray]) -> np.ndarray | int:
+    return x[2] if len(x) > 2 else 0
+
+
+def _linear(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return requant(x[0] @ x[1].T + _bias(x), op)
+
+
+def _embed(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    ids, table = x
+    if ids.max() >= len(table):
+        raise ValueError(f"id {ids.max()} is outside of a table with {len(table)} rows")
+    rows = table[ids]
+    return rows if op.code == Op.EMBED else requant(rows.sum(axis=0), op)
+
+
+def _lut(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return x[1][x[0] + 128]
+
+
+def _add(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return round_shift(x[0] * op.mult + x[1] * op.params[0], op)
+
+
+def _mul(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return requant(x[0] * x[1], op)
+
+
+def _concat(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return np.concatenate(x, axis=-1)
+
+
+def _conv(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    a, w = x[0], x[1]
+    stride, pad = op.params[0], op.params[1]
+    kh, kw = w.shape[1], w.shape[2]
+    padded = np.pad(a, ((pad, pad), (pad, pad), (0, 0)))
+    rows = (padded.shape[0] - kh) // stride + 1
+    columns = (padded.shape[1] - kw) // stride + 1
+    sums = np.zeros((rows, columns, w.shape[0]), dtype=np.int64)
+    for i in range(rows):
+        for j in range(columns):
+            window = padded[i * stride:i * stride + kh, j * stride:j * stride + kw]
+            if op.code == Op.CONV2D:
+                sums[i, j] = w.reshape(len(w), -1) @ window.ravel()
+            else:
+                sums[i, j] = np.einsum("ckl,klc->c", w, window)
+    return requant(sums + _bias(x), op)
+
+
+def _pool(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    a = x[0]
+    size, stride = op.params[0], op.params[1]
+    rows = (a.shape[0] - size) // stride + 1
+    columns = (a.shape[1] - size) // stride + 1
+    out = np.zeros((rows, columns, a.shape[2]), dtype=np.int64)
+    for i in range(rows):
+        for j in range(columns):
+            window = a[i * stride:i * stride + size, j * stride:j * stride + size]
+            out[i, j] = window.max(axis=(0, 1)) if op.code == Op.MAXPOOL2D else window.sum(axis=(0, 1))
+    return out if op.code == Op.MAXPOOL2D else requant(out, op)
+
+
+def _matmul(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return requant(x[0] @ x[1].T, op)
+
+
+def _softmax(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    rows = np.atleast_2d(x[0])
+    out = np.zeros_like(rows)
+    for i, row in enumerate(rows):
+        counted = row[:i + 1] if op.flags & CAUSAL else row
+        u = x[1][np.minimum(255, counted.max() - counted)]
+        total = int(u.sum())
+        if total:
+            out[i, :len(counted)] = (u * 127 + total // 2) // total
+    return out
+
+
+def _wsum(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return requant(x[0] @ x[1], op)
+
+
+def _argmax(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return np.atleast_2d(x[0]).argmax(axis=1)
+
+
+def _requant(op: Operation, x: list[np.ndarray]) -> np.ndarray:
+    return requant(x[0], op)
+
+
+# COPY is not here: it moves bytes and never looks at the numbers.
+KERNELS: dict[Op, Callable[[Operation, list[np.ndarray]], np.ndarray]] = {
+    Op.LINEAR: _linear, Op.EMBED: _embed, Op.EMBED_SUM: _embed, Op.LUT: _lut, Op.ADD: _add, Op.MUL: _mul,
+    Op.CONCAT: _concat, Op.CONV2D: _conv, Op.DWCONV2D: _conv, Op.MAXPOOL2D: _pool, Op.AVGPOOL2D: _pool,
+    Op.MATMUL: _matmul, Op.SOFTMAX: _softmax, Op.WSUM: _wsum, Op.ARGMAX: _argmax, Op.REQUANT: _requant,
+}
+
+
+def quantize_input(value: object, dtype: DType, scale: float) -> np.ndarray:
+    """The stored numbers for one input. Fractions are divided by the scale; whole-number arrays are taken as is."""
+    if hasattr(value, "numpy"):
+        value = value.numpy()
+    array = np.asarray(value)
+    low, high = LIMITS[dtype]
+    if array.dtype.kind == "f":
+        if not np.all(np.isfinite(array)):
+            raise ValueError("an input contains NaN or infinity")
+        if dtype == DType.U8:
+            if not np.array_equal(array, np.rint(array)):
+                raise ValueError("tokens have to be whole numbers")
+        else:
+            if not scale > 0:
+                raise ValueError(f"the input has no usable scale ({scale})")
+            array = np.clip(np.rint(array / scale), max(low, -high), high)
+    if array.size and (array.min() < low or array.max() > high):
+        raise ValueError(f"input values outside of {dtype.name} ({low} to {high})")
+    return array.astype(np.int64)
+
+
+class Interpreter:
+    """Runs a program and keeps its state between calls."""
+
+    def __init__(self, program: Program) -> None:
+        self.program = validate(program)
+        self._memory = {Kind.ARENA: bytearray(program.arena_size), Kind.STATE: bytearray(program.state_size),
+                        Kind.WEIGHTS: program.weights}
+
+    def reset(self) -> None:
+        """Clears the state (and the arena), like wgl_start."""
+        self._memory[Kind.ARENA][:] = bytes(self.program.arena_size)
+        self._memory[Kind.STATE][:] = bytes(self.program.state_size)
+
+    def tensor_bytes(self, index: int) -> bytes:
+        t = self.program.tensors[index]
+        return bytes(self._memory[t.kind][t.offset:t.offset + t.nbytes])
+
+    def read(self, index: int) -> np.ndarray:
+        """The stored numbers of a tensor, as a new array."""
+        t = self.program.tensors[index]
+        return unpack(self.tensor_bytes(index), t.dtype, t.shape).astype(NUMPY_TYPES[t.dtype])
+
+    def _write(self, index: int, data: bytes) -> None:
+        t = self.program.tensors[index]
+        self._memory[t.kind][t.offset:t.offset + t.nbytes] = data
+
+    def _execute(self, op: Operation) -> None:
+        if op.code == Op.COPY:
+            self._write(op.output, self.tensor_bytes(op.inputs[0]))
+            return
+        tensors = self.program.tensors
+        x = [unpack(self.tensor_bytes(i), tensors[i].dtype, tensors[i].shape) for i in op.inputs]
+        out = tensors[op.output]
+        self._write(op.output, pack(KERNELS[op.code](op, x).reshape(out.shape), out.dtype))
+
+    def run(self, *inputs: object, trace: Callable[[int, bytes], None] | None = None):
+        """One example. Returns the output as an integer array, or a tuple if there are several.
+
+        `trace(step, bytes)` is called after every operation with the bytes of its output.
+        """
+        program = self.program
+        if len(inputs) != len(program.inputs):
+            raise ValueError(f"the program takes {len(program.inputs)} inputs, got {len(inputs)}")
+        for index, value in zip(program.inputs, inputs):
+            t = program.tensors[index]
+            numbers = quantize_input(value, t.dtype, t.scale)
+            if numbers.size != t.count:
+                raise ValueError(f"an input needs the shape {t.shape}, got {numbers.shape}")
+            self._write(index, pack(numbers.reshape(t.shape), t.dtype))
+        for step, op in enumerate(program.ops):
+            self._execute(op)
+            if trace is not None:
+                trace(step, self.tensor_bytes(op.output))
+        results = tuple(self.read(i) for i in program.outputs)
+        return results[0] if len(results) == 1 else results
+
+    __call__ = run
+
+
+def run(program: Program, *inputs: object, trace: Callable[[int, bytes], None] | None = None):
+    """Runs the program once, with an empty state."""
+    return Interpreter(program).run(*inputs, trace=trace)

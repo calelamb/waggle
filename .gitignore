@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+*.o
+*.so
+*.dylib
+*.dSYM/
+.DS_Store
+# eZ80 toolchain and emulator live outside the repo (see docs/targets/ti84ce.md)
+external/
+*.rom
