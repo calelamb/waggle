@@ -382,4 +382,5 @@ def search(
     return Result(rows, pareto_front(rows), best_of(rows), budget, title)
 
 
-from waggle.fit_learning import LearnResult, LearnRow, learning, mix, resample  # noqa: E402  (fit.learning)
+from waggle.fit_learning import (LearnResult, LearnRow, folds, learning, mix, prediction_bound,  # noqa: E402
+                                 resample)

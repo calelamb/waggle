@@ -5,17 +5,27 @@ and the worst of 4 streams (the samples and 3 resamples of them). Each choice is
 stream of new samples of the same hand, and kept its word if printed held-out lost at most 3 points and the
 hand gained 15 or more.
 
-    PYTHONPATH=. python experiments/learning_transfer.py
+    PYTHONPATH=. python experiments/learning_transfer.py            # W-032
+    PYTHONPATH=. python experiments/learning_transfer.py 2000 "one stream"   # W-033: 2,000 printed test digits
+    PYTHONPATH=. python experiments/learning_transfer.py 2000 folds          # W-034 (SEEDS=8-23 for W-035)
 """
 from __future__ import annotations
+
+import os
+import sys
+import time
 
 from guard_per_pass import E
 from last_layer_only import small_model
 from waggle import data, fit, interp
 
-SEEDS = tuple((m, 100 * m + 1, 100 * m + 2, 100 * m + 3, 100 * m + 4) for m in range(8))
+FIRST, LAST = (int(a) for a in os.environ.get('SEEDS', '0-7').split('-'))
+SEEDS = tuple((m, 100 * m + 1, 100 * m + 2, 100 * m + 3, 100 * m + 4) for m in range(FIRST, LAST + 1))
 WAYS = {"one stream": dict(most_forgotten=0.03), "half bound": dict(most_forgotten=0.015),
-        "worst of 4": dict(most_forgotten=0.03, streams=4)}
+        "worst of 4": dict(most_forgotten=0.03, streams=4),
+        "folds": dict(most_forgotten=0.03, folds=3, bound="predict", rates=(0.05, 0.02, 0.01, 0.005, 0.002),
+                      mixes=((1, 2), (1, 1)), passes=(3, 5))}
+GRID = dict(rates=(0.05, 0.02, 0.01), mixes=((1, 2), (1, 1), (2, 1)), passes=E.PASSES)
 
 
 def after(program, stream, passes: int) -> bytes:
@@ -28,33 +38,38 @@ def after(program, stream, passes: int) -> bytes:
     return twin.learn_block()
 
 
-def run(seeds: tuple[int, ...]) -> dict[str, bool]:
+def run(seeds: tuple[int, ...], keep: int = 300, ways: tuple[str, ...] = tuple(WAYS)) -> dict[str, bool]:
     model_seed, mine_seed, test_seed, printed_seed, rehearsed_seed = seeds
     small, example = small_model(model_seed)
     kept = data.digits(100, seed=rehearsed_seed).arrays
-    tests = dict(new_test=E.handwritten(500, seed=test_seed), keep_test=data.digits(300, seed=printed_seed).arrays)
+    tests = dict(new_test=E.handwritten(500, seed=test_seed), keep_test=data.digits(keep, seed=printed_seed).arrays)
     second = E.handwritten(200, seed=mine_seed + 7)
     kept_word = {}
-    for way, options in WAYS.items():
+    for way, options in ((w, WAYS[w]) for w in ways):
+        start = time.perf_counter()
         chosen = fit.learning(small, example, layers=["0", "2"], new=E.handwritten(200, seed=mine_seed),
-                              rehearse=kept, rates=(0.05, 0.02, 0.01), mixes=((1, 2), (1, 1), (2, 1)),
-                              passes=E.PASSES, seed=model_seed, **tests, **options).best
+                              rehearse=kept, seed=model_seed, **tests, **{**GRID, **options}).best
+        seconds = time.perf_counter() - start
         if chosen is None:
-            print(f"model seed {model_seed} {way}: nothing kept its word on the first stream")
+            print(f"model seed {model_seed} {way}: nothing kept its word on the first stream ({seconds:.0f} s)")
             kept_word[way] = False
             continue
-        block = after(chosen.program, fit.mix(second, kept, *chosen.mix), E.PASSES)
+        block = after(chosen.program, fit.mix(second, kept, *chosen.mix), chosen.passes)
         hand = E.accuracy(chosen.program, block, *tests["new_test"]) - chosen.new_before
         printed = E.accuracy(chosen.program, block, *tests["keep_test"]) - chosen.keep_before
         kept_word[way] = printed >= -0.03 and hand >= 0.15
-        print(f"model seed {model_seed} {way}: rate {chosen.rate}, mix {chosen.mix[0]}:{chosen.mix[1]}; "
+        print(f"model seed {model_seed} {way}: rate {chosen.rate}, mix {chosen.mix[0]}:{chosen.mix[1]}, "
+              f"{chosen.passes} passes, forgets at most {100 * chosen.forgets:.1f} ({seconds:.0f} s); "
               f"second stream: hand {100 * hand:+.1f}, printed {100 * printed:+.1f} "
               f"{'keeps' if kept_word[way] else 'BREAKS'}", flush=True)
     return kept_word
 
 
 if __name__ == "__main__":
-    results = [run(s) for s in SEEDS]
-    for way in WAYS:
+    keep = int(sys.argv[1]) if len(sys.argv) > 1 else 300
+    ways = tuple(sys.argv[2:]) or tuple(WAYS)
+    print(f"printed test digits: {keep}")
+    results = [run(s, keep, ways) for s in SEEDS]
+    for way in ways:
         print(f"{way}: {sum(r[way] for r in results)} of {len(results)} kept their word on the second stream")
     print(f"measured on {E.common.machine()}")

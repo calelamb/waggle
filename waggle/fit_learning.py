@@ -42,10 +42,38 @@ def resample(data: Pair, rng: np.random.Generator) -> Pair:
     return data[0][pick], data[1][pick]
 
 
+def folds(data: Pair, k: int, rng: np.random.Generator) -> list[Pair]:
+    """`data` shuffled and split into k parts that share no example, each repeated in order to the length
+    of `data`, so a stream made from a part is as long as the stream made from all of it."""
+    if not 1 <= k <= len(data[1]):
+        raise ValueError(f"folds has to be from 1 to the number of samples ({len(data[1])}), not {k}")
+    order = rng.permutation(len(data[1]))
+    parts = np.array_split(order, k)
+    return [(data[0][np.resize(part, len(order))], data[1][np.resize(part, len(order))]) for part in parts]
+
+
+_folds = folds   # `learning` has an argument of the same name
+
+# one-sided 95% quantiles of Student's t, by degrees of freedom
+_T95 = {1: 6.314, 2: 2.920, 3: 2.353, 4: 2.132, 5: 2.015, 6: 1.943, 7: 1.895, 8: 1.860, 9: 1.833, 10: 1.812}
+
+
+def prediction_bound(values: Sequence[float]) -> float:
+    """The one-sided 95% upper prediction bound for one more value drawn like `values`:
+    mean + t * sd * sqrt(1 + 1/n). One value has no spread to add and is returned as it is."""
+    n = len(values)
+    if n == 1:
+        return float(values[0])
+    t = _T95.get(n - 1, 1.645)
+    return float(np.mean(values) + t * np.std(values, ddof=1) * np.sqrt(1 + 1 / n))
+
+
 @dataclass(frozen=True)
 class LearnRow:
     """One setting. Accuracies are on the twin, before learning and after the whole stream; with several
-    streams, `new_after` and `keep_after` are the worst of them, each on its own."""
+    streams, `new_after` and `keep_after` are the worst of them, each on its own. `forgets` is what the row
+    is judged by: the worst loss of the kept kind, or with bound="predict" the larger of that and the 95%
+    prediction bound of the loss over the streams."""
 
     rate: float
     mix: tuple[int, int]            # rehearsed examples per new ones
@@ -58,7 +86,9 @@ class LearnRow:
     keeps: bool                     # lost at most `most_forgotten` of the kept kind
     program: Program                # the file to send, compiled with this rate
     block: bytes                    # the learn memory after the samples as given, as the device will hold it
-    streams: int = 1                # the samples as given, then resamples of them (`resample`)
+    streams: int = 1                # the samples as given, then resamples (`resample`) and folds (`folds`)
+    passes: int = 1
+    forgets: float = 0.0            # the loss of the kept kind the row is judged by (a fraction)
 
 
 @dataclass(frozen=True)
@@ -71,11 +101,13 @@ class LearnResult:
         worst = f"; after: the worst of {self.rows[0].streams} streams" if self.rows and self.rows[0].streams > 1 else ""
         lines = [f"on-device learning, on the twin (the device learns these bytes); "
                  f"at most {self.most_forgotten:.3f} of the kept kind may be lost{worst}",
-                 f"  {'rate':>7} {'mix':>5}  {'new: before -> after':>22}  {'kept: before -> after':>23}  {'steps':>6}"]
+                 f"  {'rate':>7} {'mix':>5} pass {'new: before -> after':>18}  {'kept: before -> after':>23}  "
+                 f"{'judged by':>14}  {'steps':>6}"]
         for r in self.rows:
             mark = ">" if r is self.best else " "
-            lines.append(f"{mark} {r.rate:>7.4f} {r.mix[0]:>2}:{r.mix[1]:<2}  {r.new_before:>9.3f} -> {r.new_after:.3f}"
-                         f"   {r.keep_before:>9.3f} -> {r.keep_after:.3f}{'' if r.keeps else ' lost'}  {r.steps:>6}")
+            lines.append(f"{mark} {r.rate:>7.4f} {r.mix[0]:>2}:{r.mix[1]:<2} x{r.passes} {r.new_before:>6.3f} -> "
+                         f"{r.new_after:.3f}   {r.keep_before:>9.3f} -> {r.keep_after:.3f}  forgets {r.forgets:.3f}"
+                         f"{'' if r.keeps else ' lost'}  {r.steps:>6}")
         lines.append("> the best: the most gained among the settings that keep the kept kind"
                      if self.best else "no setting keeps the kept kind within the bound")
         return "\n".join(lines)
@@ -99,68 +131,86 @@ def _pair(name: str, value: object) -> Pair:
     return x, y
 
 
-def _check(layers: Sequence[str], rates: Sequence[float], mixes: Sequence[tuple[int, int]], passes: int,
-           streams: int) -> None:
+def _check(layers: Sequence[str], rates: Sequence[float], mixes: Sequence[tuple[int, int]],
+           passes: tuple[int, ...], streams: int, k: int, bound: str) -> None:
     if not layers:
         raise ValueError("name at least one layer to learn")
     if not rates or any(not 0 < r for r in rates):
         raise ValueError("give at least one rate, each above 0")
     if not mixes or any(len(m) != 2 or m[0] < 0 or m[1] < 1 for m in mixes):
         raise ValueError("each mix is (rehearsed, per new): rehearsed 0 or more, per new 1 or more")
-    if passes < 1:
-        raise ValueError("passes is 1 or more")
+    if not passes or any(p < 1 for p in passes):
+        raise ValueError("passes is 1 or more, or a list of such counts")
     if streams < 1:
         raise ValueError("streams is 1 or more")
+    if k < 0:
+        raise ValueError("folds is 0 or more")
+    if bound not in ("worst", "predict"):
+        raise ValueError(f"bound is 'worst' or 'predict', not {bound!r}")
 
 
-def _learned(program: Program, stream: Pair, passes: int) -> interp.Interpreter:
+def _checkpoints(program: Program, stream: Pair, passes: tuple[int, ...]) -> dict[int, tuple[bytes, int, int]]:
+    """Learns `stream` max(passes) times; after each pass in `passes`, (learn memory, steps, skipped rows)."""
     twin = interp.Interpreter(program)
     twin.learn_start()
-    for _ in range(passes):
+    seen = {}
+    for done in range(1, max(passes) + 1):
         for x, label in zip(*stream):
             twin.run(x)
             twin.learn(int(label))
-    return twin
+        if done in passes:
+            seen[done] = (twin.learn_block(), twin.steps, twin.skipped)
+    return seen
 
 
-def _row(program: Program, rate: float, mixing: tuple[int, int], streams: Sequence[Pair], passes: int,
-         tests: tuple[Pair, Pair], most_forgotten: float) -> LearnRow:
-    new_test, keep_test = tests
-    twins = [_learned(program, stream, passes) for stream in streams]
-    blocks = [t.learn_block() for t in twins]
-    new_after = min(_right(program, b, new_test) for b in blocks)
-    keep_after = min(_right(program, b, keep_test) for b in blocks)
-    keep_before = _right(program, None, keep_test)
-    return LearnRow(rate, tuple(mixing), _right(program, None, new_test), new_after, keep_before, keep_after,
-                    twins[0].steps, twins[0].skipped, keep_after >= keep_before - most_forgotten, program,
-                    blocks[0], len(streams))
+def _judge(program: Program, rate: float, mixing: tuple[int, int], passes: int, runs: list,
+           tests: tuple[Pair, Pair], before: tuple[float, float], rule: tuple[str, float]) -> LearnRow:
+    """One row from the learn memories of every stream after `passes` passes."""
+    (new_test, keep_test), (new_before, keep_before), (bound, most_forgotten) = tests, before, rule
+    blocks = [run[passes][0] for run in runs]
+    kept = [_right(program, b, keep_test) for b in blocks]
+    losses = [keep_before - k for k in kept]
+    forgets = max(losses) if bound == "worst" else max(max(losses), prediction_bound(losses))
+    _, steps, skipped = runs[0][passes]
+    return LearnRow(rate, tuple(mixing), new_before, min(_right(program, b, new_test) for b in blocks),
+                    keep_before, min(kept), steps, skipped, forgets <= most_forgotten, program, blocks[0],
+                    len(blocks), passes, forgets)
 
 
 def learning(model, example, *, layers: Sequence[str], new: Pair, rehearse: Pair | None, new_test: Pair,
              keep_test: Pair, rates: Sequence[float] = (0.05, 0.02, 0.01),
-             mixes: Sequence[tuple[int, int]] = ((1, 2), (1, 1)), passes: int = 3,
-             most_forgotten: float = 0.03, argmax: bool = False, streams: int = 1, seed: int = 0) -> LearnResult:
+             mixes: Sequence[tuple[int, int]] = ((1, 2), (1, 1)), passes: int | Sequence[int] = 3,
+             most_forgotten: float = 0.03, argmax: bool = False, streams: int = 1, folds: int = 0,
+             bound: str = "worst", seed: int = 0) -> LearnResult:
     """Every rate with every mix. `model` is prepared and calibrated, as for export.compile; `layers` names
     the LINEAR layers that learn. `new` stands in for what the device will see, in that order; `rehearse` is
     mixed in, as in `mix`. The best keeps the kept kind within `most_forgotten` (a fraction) and gains most.
 
     streams: judge each setting by the worst of this many streams, the samples as given and `streams - 1`
     resamples of them (seeded by `seed`). One stream picks a setting at the edge of the bound, which a new
-    stream can push over (LAB.md, W-031)."""
-    _check(layers, rates, mixes, passes, streams)
+    stream can push over (LAB.md, W-031).
+    folds: k more streams, from `folds` of the samples (they share no sample with each other).
+    passes: a count, or several; each is a row, read from one run that learns max(passes) times.
+    bound: "worst" keeps a row if its worst loss of the kept kind is within `most_forgotten`; "predict" also
+    needs the 95% prediction bound of that loss over the streams to be within it (`prediction_bound`)."""
+    counts = (passes,) if isinstance(passes, int) else tuple(passes)
+    _check(layers, rates, mixes, counts, streams, folds, bound)
     new, new_test, keep_test = _pair("new", new), _pair("new_test", new_test), _pair("keep_test", keep_test)
     rehearse = None if rehearse is None else _pair("rehearse", rehearse)
     rng = np.random.default_rng(seed)
     samples = [new] + [resample(new, rng) for _ in range(streams - 1)]
+    samples += [] if folds == 0 else _folds(new, folds, rng)
     rows = []
     for rate in rates:
         program = compile(model, example, argmax=argmax, learn=Learn(list(layers), lr=rate))
+        before = (_right(program, None, new_test), _right(program, None, keep_test))
         for mixing in mixes:
-            mixed = [mix(sample, rehearse, *mixing) for sample in samples]
-            rows.append(_row(program, rate, mixing, mixed, passes, (new_test, keep_test), most_forgotten))
+            runs = [_checkpoints(program, mix(sample, rehearse, *mixing), counts) for sample in samples]
+            rows += [_judge(program, rate, mixing, n, runs, (new_test, keep_test), before, (bound, most_forgotten))
+                     for n in counts]
     kept = [r for r in rows if r.keeps]
-    best = max(kept, key=lambda r: (r.new_after, r.keep_after, -r.rate)) if kept else None
+    best = max(kept, key=lambda r: (r.new_after, r.keep_after, -r.passes, -r.rate)) if kept else None
     return LearnResult(tuple(rows), best, most_forgotten)
 
 
-__all__ = ["LearnResult", "LearnRow", "learning", "mix", "resample"]
+__all__ = ["LearnResult", "LearnRow", "folds", "learning", "mix", "prediction_bound", "resample"]

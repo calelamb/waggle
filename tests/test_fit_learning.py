@@ -150,12 +150,65 @@ class Streams(unittest.TestCase):
         self.assertNotEqual(ry.tolist(), y.tolist())
 
 
+class Folds(unittest.TestCase):
+    def test_folds_share_no_samples_and_cover_them_all(self) -> None:
+        x, y = np.arange(10)[:, None] * 10, np.arange(10)
+        parts = fit.folds((x, y), 3, np.random.default_rng(0))
+        self.assertEqual(len(parts), 3)
+        seen = [set(py.tolist()) for _, py in parts]
+        self.assertEqual(set().union(*seen), set(range(10)))
+        self.assertEqual(sum(len(a) for a in seen), 10)
+        for px, py in parts:
+            self.assertEqual(len(py), 10)                      # cycled to the full length
+            self.assertEqual((px[:, 0] // 10).tolist(), py.tolist())
+
+    def test_more_folds_than_samples_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "folds"):
+            fit.folds((np.zeros((2, 1)), np.zeros(2)), 3, np.random.default_rng(0))
+
+
+class PredictionBound(unittest.TestCase):
+    def test_one_sided_95_percent_for_a_new_stream(self) -> None:
+        losses = [0.01, 0.02, 0.03, 0.02]
+        sd = np.std(losses, ddof=1)
+        self.assertAlmostEqual(fit.prediction_bound(losses), 0.02 + 2.353 * sd * np.sqrt(1 + 1 / 4), places=6)
+
+    def test_one_stream_has_no_spread_to_add(self) -> None:
+        self.assertEqual(fit.prediction_bound([0.02]), 0.02)
+
+
+class Passes(unittest.TestCase):
+    def test_each_count_of_passes_is_a_row_from_one_run(self) -> None:
+        both = search(rates=(0.05,), mixes=((1, 2),), passes=(1, 2))
+        self.assertEqual([r.passes for r in both.rows], [1, 2])
+        one = search(rates=(0.05,), mixes=((1, 2),), passes=1)
+        self.assertEqual(both.rows[0].block, one.rows[0].block)
+        self.assertEqual(both.rows[1].steps, 2 * both.rows[0].steps)
+
+
+class Predict(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.result = search(rates=(0.05, 0.01), mixes=((1, 2),), folds=3, bound="predict")
+
+    def test_rows_are_judged_by_the_bound_on_their_loss(self) -> None:
+        for r in self.result.rows:
+            self.assertEqual(r.streams, 4)
+            self.assertGreaterEqual(r.forgets, r.keep_before - r.keep_after - 1e-12)
+            self.assertEqual(r.keeps, r.forgets <= self.result.most_forgotten)
+
+    def test_worst_is_the_old_rule(self) -> None:
+        for r in search(rates=(0.05,), mixes=((1, 2),)).rows:
+            self.assertAlmostEqual(r.forgets, r.keep_before - r.keep_after)
+
+
 class Refusals(unittest.TestCase):
     def test_bad_arguments(self) -> None:
         model, example = small()
         for changes, words in [({"rates": ()}, "rate"), ({"rates": (0.0,)}, "rate"), ({"mixes": ()}, "mix"),
                                ({"mixes": ((-1, 2),)}, "mix"), ({"passes": 0}, "passes"),
-                               ({"layers": []}, "layer"), ({"streams": 0}, "streams"), ({"new": (np.zeros((3, 35)), np.zeros(2))}, "new")]:
+                               ({"layers": []}, "layer"), ({"streams": 0}, "streams"), ({"folds": -1}, "folds"), ({"bound": "best"}, "bound"),
+                               ({"passes": ()}, "passes"), ({"passes": (0, 2)}, "passes"), ({"new": (np.zeros((3, 35)), np.zeros(2))}, "new")]:
             with self.subTest(changes), self.assertRaisesRegex(ValueError, words):
                 search(**changes)
 
