@@ -173,12 +173,22 @@ Result:
 Surprise:
 Next:
 
-### W-018  A guard that looks a whole pass ahead                status: proposed
+### W-018  A guard that looks a whole pass ahead                status: refuted
 Claim:          In example 04 with a kept set of 100 printed digits disjoint from the 100 used for rehearsal, a guard that saves the learn memory at the start of each pass and checks once at its end (3 decisions, not 45) accepts at least 2 of 3 passes, keeps held-out printed accuracy within 2 points of where it started, and ends within 5 points of unguarded learning on your hand.
 Why it might be true: W-011 showed the kept score dips and recovers within a pass, so a decision at the end of the pass sees the recovery; a kept set that is never trained on measures forgetting rather than memorisation.
 Prediction:     Claude p=0.25. Against it: held-out printed fell 7.7 points even when the rehearsed set held steady, so an unrehearsed guard may refuse every pass; and refusing a whole pass throws away a third of the learning.
 Cheapest test:  the C API already does it: call wgl_learn_guarded once per pass with the whole pass as the batch. Example 04 with a --guard-pass flag, two seeds. Minutes.
 Kill criterion: fewer than 2 of 3 passes accepted, or either accuracy outside its bound.
+Result:         Refuted on both seeds (experiments/guard_per_pass.py, M3 Max, 3.5 s). 0 of 3 passes accepted on either seed, so nothing was learned: your hand stayed at 0.458 (seed 0) and 0.420 (seed 1). Unguarded on the same stream: your hand 0.772 and 0.792; the unrehearsed guard set 0.920 -> 0.820 and 0.960 -> 0.890; held-out printed 0.937 -> 0.853 and 0.943 -> 0.920. C and the twin gave the same bytes after every call.
+Surprise:       The guard was right. On a set it is never trained on, the guard score falls as far as the held-out printed digits do (10 and 7 points), so it measures forgetting faithfully, and every pass forgets. W-011 and W-018 together say the problem is the learning rule (both layers at lr 0.05 overwrite the printed font), not the guard. A strict guard turns that into "learn nothing".
+Next:           Make the trade-off a dial: a guard that accepts a pass if the kept score drops by at most a stated number of examples (a slack argument), so "learn my hand, lose at most 2 points of print" is a sentence the device can keep. Separately, lower the first layer's rate. Card W-019.
+
+### W-019  A guard with stated slack learns and keeps its word  status: proposed
+Claim:          With a slack argument added to the guard (accept a pass if the unrehearsed kept score drops by at most s examples) and s = 2 of 100, example 04's stream accepts at least 1 of 3 passes on both seeds, gains at least 15 points on your hand, and loses at most 3 points of held-out printed digits.
+Why it might be true: the guard set tracks held-out printed within about 3 points (W-018); the first pass may cost less than later ones, because the hand is new and the font is still intact.
+Prediction:     Claude p=0.20. Against it: W-018 shows unguarded passes cost 7 to 10 points, so a 2-point slack may refuse every pass; a lower rate on the first layer may be needed too.
+Cheapest test:  a slack sweep in experiments/guard_per_pass.py, done in Python first (the twin), and in C only if it pays. An hour.
+Kill criterion: no pass accepted at s = 2, or the printed loss over 3 points.
 Result:
 Surprise:
 Next:
@@ -193,5 +203,6 @@ Next:
 | W-004 | 0.55 | confirmed |
 | W-005 | 0.10 | refuted |
 | W-011 | 0.45 | refuted |
+| W-018 | 0.25 | refuted |
 
 Five settled cards are too few to score. So far the confirmed ones had p ≥ 0.55 and the long shot failed, but its first half (big rates) came true: the next long shots should name their regime.
