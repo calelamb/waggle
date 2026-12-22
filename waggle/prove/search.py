@@ -86,6 +86,18 @@ def _enumerate(problem: Problem, low: np.ndarray, high: np.ndarray, budget: _Bud
     return None
 
 
+CORNERS = 30    # random corners tried in every box, beside its centre and its two extreme corners
+
+
+def _candidates(low: np.ndarray, high: np.ndarray, node: int) -> np.ndarray:
+    """Points of a box worth running before it is split: its centre, its lowest and highest corner, and
+    CORNERS corners drawn by a generator seeded with the node number, so the search stays the same every
+    time. A counterexample of a near tie usually sits in a corner, where the centre never looks."""
+    pick = np.random.default_rng(node).integers(0, 2, (CORNERS, len(low))).astype(bool)
+    corners = np.where(pick, high, low)
+    return np.vstack([low + (high - low) // 2, low, high, corners])
+
+
 def _search_box(problem: Problem, box: Box, budget: _Budget, enumerate_below: int) -> Verdict:
     stack = [problem.limits(box)]
     tree: list[tuple] = []
@@ -97,10 +109,11 @@ def _search_box(problem: Problem, box: Box, budget: _Budget, enumerate_below: in
         if problem.decided(low, high):
             tree.append(("B",))
             continue
-        centre = problem.split((low + (high - low) // 2)[None])
-        budget.points += 1
-        if problem.first_failure(centre) is not None:
-            return budget.false(problem, centre, 0)
+        tried = problem.split(_candidates(low, high, budget.used))
+        row = problem.first_failure(tried)
+        budget.points += len(tried[0]) if row is None else row + 1
+        if row is not None:
+            return budget.false(problem, tried, row)
         if volume(low, high) <= enumerate_below:
             stop = _enumerate(problem, low, high, budget)
             if stop is not None:

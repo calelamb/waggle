@@ -126,6 +126,36 @@ class Answers(unittest.TestCase):
             prove(program, Box(0, 1), Class(0), state="old")
 
 
+def corner_trap(width: int = 24):
+    """width inputs -> 2 classes. Class 0 wins at every point but one corner of [-1, 1]^width: there all inputs
+    are -1 and class 1 wins. The centre never fails, and the box has 3^width points, far too many to run."""
+    tensors = [Tensor(I8, (width,)), Tensor(I8, (2, width), 1), Tensor(DType.I24, (2,), 1), Tensor(I8, (2,)),
+               Tensor(DType.U8, (1,))]
+    weights = np.zeros((2, width), dtype=np.int64)
+    weights[0] = 1
+    values = {1: weights, 2: np.array([width - 2, 0])}
+    ops = [Operation(Op.LINEAR, (0, 1, 2), 3, mult=1, shift=1), Operation(Op.ARGMAX, (3,), 4)]
+    return assemble(tensors, ops, [0], [4], values)
+
+
+class Corners(unittest.TestCase):
+    def test_a_counterexample_in_a_corner_is_found_at_once(self) -> None:
+        program = corner_trap()
+        verdict = prove(program, Box(-1, 1), Class(0), seconds=20)
+        self.assertEqual(verdict.status, "false")
+        self.assertLessEqual(verdict.nodes, 2)
+        self.assertEqual(verdict.counterexample.answer, 1)
+        self.assertTrue(np.all(verdict.counterexample.inputs[0] == -1))
+
+    def test_still_the_same_answer_every_time(self) -> None:
+        program = network(3)
+        first = prove(program, Box(-40, 40), Class(int(scores(program, np.zeros((1, 2)))[0].argmax())))
+        again = prove(program, Box(-40, 40), Class(int(scores(program, np.zeros((1, 2)))[0].argmax())))
+        self.assertEqual((first.status, first.points, first.nodes), (again.status, again.points, again.nodes))
+        if first.counterexample is not None:
+            self.assertTrue(np.array_equal(first.counterexample.inputs[0], again.counterexample.inputs[0]))
+
+
 class Certificates(unittest.TestCase):
     def setUp(self) -> None:
         self.program, self.box, self.prop = network(3), Box(-60, 60), Never(2)

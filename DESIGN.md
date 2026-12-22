@@ -347,7 +347,7 @@ prove.check(program, box, prove.Class(3), verdict.certificate)   # re-checks the
 
 **The search** is depth-first and deterministic, lower half first. For each box:
 1. If the bounds prove the property, the box is a leaf.
-2. Run the box's centre exactly. If the property fails there, the answer is `"false"`, with that input.
+2. Run a few points of the box exactly: its centre, its lowest and highest corners, and 30 corners drawn by a generator seeded with the node number. A near tie usually breaks in a corner, where the centre never looks. If the property fails at one, the answer is `"false"`, with the first such input.
 3. If the box has at most `enumerate_below` points (default 4,096), run them all in one batch. The first failure in row-major order is the counterexample; if none fails, the box is a leaf.
 4. Otherwise, split the input number with the widest range at its middle.
 
@@ -355,7 +355,7 @@ On a finite box the search always ends, and it is complete: it gives `"proved"` 
 
 **Batched runs.** `evaluate(program, batch)` runs many inputs at once with the same integer arithmetic. Tests check it row by row against `Interpreter`.
 
-**Certificates.** A certificate records the split tree in preorder: `S input number cut` for each split, and `B` (bounds) or `E` (every point run) for each leaf. `check` replays it without the search and without the centres. It checks every leaf and that the splits cover the box. Someone who distrusts the search heuristics trusts only `bounds`, `evaluate` and a 60-line replay.
+**Certificates.** A certificate records the split tree in preorder: `S input number cut` for each split, and `B` (bounds) or `E` (every point run) for each leaf. `check` replays it without the search and without the points tried before a split. It checks every leaf and that the splits cover the box. Someone who distrusts the search heuristics trusts only `bounds`, `evaluate` and a 30-line replay.
 
 **Command line.**
 
