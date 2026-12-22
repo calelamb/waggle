@@ -263,6 +263,16 @@ Result:
 Surprise:
 Next:
 
+### W-027  Opening a file that learns is slow because of one search      status: refuted
+Claim:          Looking for -128 in the trainable weights with `memchr` instead of a loop with a 32-bit counter cuts the part of `wgl_open` that is neither CRC nor proof, for example 04's file that learns, from 2.19 M cycles to under 0.5 M, with the same refusals.
+Why it might be true: that part costs about 0.25 M for files that don't learn; the difference, 1.94 M over 2,880 weights, is about 670 cycles a weight, the price of a software 32-bit compare and add per step of the loop.
+Prediction:     Claude p=0.75.
+Cheapest test:  change the loop, run tests/test_learn*.py, test_runtime_damage.py and experiments/ez80_learning_and_open.py. Minutes.
+Kill criterion: 0.5 M cycles or more, or a file refused differently.
+Result:         Refuted, narrowly: 2.19 M -> 0.58 M cycles (3.8 times fewer), not under 0.5 M. All of wgl_open for that file: 94 ms -> 60 ms. The same refusals: the learning tests, the damaged files, and four new cases with -128 at the first and last weight of each layer.
+Surprise:       The rest is still about 0.33 M above a file that doesn't learn, in the other checks of section 11 (wgl_kept reads every later operation and tensor once per record). Not measured apart.
+Next:           Nothing for now: 12 ms once at start is not worth a card.
+
 ## Scoreboard
 
 | Card | Claude's p | Outcome |
@@ -290,14 +300,15 @@ Next:
 | W-023 | 0.40 | refuted (the proof 245 cycles a weight; learning 6,716) |
 | W-024 | 0.15 | refuted (3.2x, not 5x; the gate, 89% zeros, passed) |
 | W-025 | 0.55 | confirmed (332 cycles a byte) |
+| W-027 | 0.75 | refuted (0.58 M cycles, not under 0.5 M) |
 
-Twenty-three cards are settled: 8 confirmed, 15 refuted. The probabilities add up to 11.85, so Claude expected about 12 to come true and 8 did. Brier score 0.175 (always saying 0.5 would score 0.25).
+Twenty-four cards are settled: 8 confirmed, 16 refuted. The probabilities add up to 12.60, so Claude expected about 13 to come true and 8 did. Brier score 0.191 (always saying 0.5 would score 0.25).
 
 | Claude's p | Cards | Came true |
 |---|---|---|
-| 0.70 to 0.90 | W-001, W-002, W-003, W-007, W-008, W-012 | 5 of 6 |
+| 0.70 to 0.90 | W-001, W-002, W-003, W-007, W-008, W-012, W-027 | 5 of 7 |
 | 0.50 to 0.60 | W-004, W-006, W-009, W-013, W-014, W-015, W-021, W-025 | 3 of 8 |
 | 0.40 to 0.45 | W-011, W-017, W-020, W-023 | 0 of 4 |
 | 0.10 to 0.25 | W-005, W-016, W-018, W-022, W-024 | 0 of 5 |
 
-The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 4 times in 19, at a mean prediction of 0.45. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 5), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.
+The split is by kind of claim. Claims that follow from arithmetic (the same bytes everywhere, bounds that hold, an exhaustive check that is fast) came true every time. Claims about how a system behaves when it runs (how fast assembly is, how robust a trained model is, whether learning forgets, whether a laptop keeps still) came true 4 times in 20, at a mean prediction of 0.47. The worst misses are cycle counts on the eZ80: W-006, W-007 and W-009 were off by 5 to 80 times, always too optimistic. Claude's sense of what an instruction costs comes from 32- and 64-bit machines. So Claude is overconfident in the middle on empirical claims: on this hardware, a 0.5 empirical guess has come true about one time in four. The long shots have not come true yet (0 of 5), though W-024 came closer than its 0.15 suggested: its unlikely premise (rows with a gradient of exactly 0) held, and only the speed-up fell short. One correction did work: the one cycle card written after reading the compiled code (W-025) came true.

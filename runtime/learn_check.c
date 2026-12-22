@@ -1,5 +1,7 @@
 /* The learn records of a file (DESIGN.md, section 11). waggle/export/learn_checks.py does the same.
  * Called after every operation has passed its own checks. */
+#include <string.h>
+
 #include "wgl_internal.h"
 
 static bool wgl_steps_ok(const wgl_record_t *r, uint32_t k)
@@ -11,17 +13,14 @@ static bool wgl_steps_ok(const wgl_record_t *r, uint32_t k)
     return r->back_mult >= 1 && r->back_shift >= 1 && r->back_shift <= 22;
 }
 
-/* A LINEAR with I8 weights [out, n], a 1-D input and a bias. -128 has no place in the master weights. */
+/* A LINEAR with I8 weights [out, n], a 1-D input and a bias. -128 has no place in the master weights. memchr,
+ * not a loop with a 32-bit counter, which the eZ80 compares in software (LAB.md, W-027). The tensor lies inside
+ * the file, so its count fits size_t, 24 bits there. */
 static bool wgl_trainable_ok(const wgl_model_t *m, const wgl_op_t *op, const wgl_tensor_t *x, const wgl_tensor_t *w)
 {
-    const uint8_t *p = m->file + m->weights_start + w->offset;
-    uint32_t i;
     if (op->n != 3 || x->ndim != 1 || w->dtype != WGL_I8)
         return false;
-    for (i = 0; i < w->count; i++)
-        if (p[i] == 0x80u)
-            return false;
-    return true;
+    return memchr(m->file + m->weights_start + w->offset, 0x80, (size_t)w->count) == NULL;
 }
 
 static bool wgl_table_ok(const wgl_model_t *m, uint16_t index)
