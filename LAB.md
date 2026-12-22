@@ -193,12 +193,22 @@ Result:
 Surprise:
 Next:
 
-### W-020  The bimodal laptop times are two kinds of core       status: proposed
+### W-020  The bimodal laptop times are two kinds of core       status: refuted
 Claim:          Run under `taskpolicy -c background` (efficiency cores only on Apple silicon), the probe, the table it gives and the three model timings of W-017 are steady (over 30 launches of next letter, slowest/fastest under 1.15) and all three predictions fall within 25%.
 Why it might be true: the two modes of W-017 differ by about 1.38, near the gap between the M3 Max's two kinds of core at the same work; on one kind of core the linear model has nothing to mix up.
 Prediction:     Claude p=0.45. Against it: efficiency cores share caches and still change frequency; the other work on the machine (load 8 to 14) still competes; and the +28% of next letter could be a model error (attention ops), not noise.
 Cheapest test:  experiments/probe_host.py with each binary run under taskpolicy -c background. Minutes.
 Kill criterion: slowest/fastest of 1.15 or more, or any prediction off by more than 25%.
+Result:         Refuted (experiments/probe_host.py --launcher "taskpolicy -c background" --launches 30; M3 Max, load average 5.0). Over 30 launches, slowest/fastest: digits 2.54, next letter 2.52, sine GRU 1.26. Predictions against the first timing: -58%, -18%, -50%. 750 of 750 samples bit-exact.
+Surprise:       On the efficiency cores alone the spread got worse, not better, and it is still two clusters (digits: fastest 1,541, median 3,709 ns). So the kind of core is not the explanation. One timed run is 1 to 15 microseconds and the probe keeps the fewest ticks of 5, so a whole measurement lasts well under a millisecond. Believed, not measured: that is too short for the processor to leave a low clock, so each launch measures whatever clock it found.
+Next:           W-021: many more repeats, so the processor has time to reach its clock before the fewest ticks are kept.
+
+### W-021  A laptop needs a warm-up before it is measured        status: proposed
+Claim:          With 2,000 repeats in place of 5 (the fewest ticks kept) and no launcher, over 30 launches of each model slowest/fastest is under 1.15 for all three, and all three predictions of a table probed the same way fall within 25%.
+Why it might be true: 2,000 runs of even the smallest model last several milliseconds, enough for the clock to rise, and the minimum then picks a run at full speed.
+Prediction:     Claude p=0.50. Against it: other work on the machine (load 5) can still slow a whole launch; the attention ops of next letter were 27% off even on its fast launches, which may be the cost model, not the clock.
+Cheapest test:  experiments/probe_host.py --repeat 2000 --launches 30. Minutes.
+Kill criterion: slowest/fastest of 1.15 or more for any model, or any prediction off by more than 25%.
 Result:
 Surprise:
 Next:
@@ -216,6 +226,7 @@ Next:
 | W-015 | 0.55 | confirmed |
 | W-016 | 0.15 | refuted |
 | W-017 | 0.40 | refuted |
+| W-020 | 0.45 | refuted |
 | W-018 | 0.25 | refuted |
 
 Five settled cards are too few to score. So far the confirmed ones had p ≥ 0.55 and the long shot failed, but its first half (big rates) came true: the next long shots should name their regime.
