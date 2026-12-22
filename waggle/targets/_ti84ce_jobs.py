@@ -132,8 +132,7 @@ class _Emulator:
         self.process.stdout.close()
 
 
-def _image(build: Build, jobs: list[Job]) -> bytes:
-    blob = struct.pack("<H", len(jobs)) + b"".join(job.pack() for job in jobs)
+def _image(build: Build, blob: bytes) -> bytes:
     if JOBS_AT + len(blob) > FLASH_BYTES:
         raise TargetError(f"the models and inputs take {len(blob):,} bytes, more than the flash has room for")
     rom = bytearray(build.flash.ljust(FLASH_BYTES, b"\xff"))
@@ -151,11 +150,14 @@ def _wait(machine: _Emulator, limit_ms: int) -> None:
         spent, step = spent + step, min(2 * step, 5000)
 
 
-def execute(build: Build, jobs: list[Job], limit_ms: int = 600_000, wall: float = 900.0) -> tuple[list[Answer], dict]:
-    """Runs the jobs in one emulator run. Returns the answers and what the emulator says about the run."""
+def execute_raw(build: Build, blob: bytes, limit_ms: int = 600_000, wall: float = 900.0) -> tuple[bytes, dict]:
+    """Puts `blob` in flash where the harness reads it, runs, and returns what the harness left behind its mark.
+
+    The second value says what the emulator reports about the run, and the timer overhead.
+    """
     with tempfile.TemporaryDirectory(prefix="waggle-rom-") as folder:
         rom = Path(folder) / "stub.rom"
-        rom.write_bytes(_image(build, jobs))
+        rom.write_bytes(_image(build, blob))
         machine = _Emulator(rom, wall)
         try:
             _wait(machine, limit_ms)
@@ -167,6 +169,13 @@ def execute(build: Build, jobs: list[Job], limit_ms: int = 600_000, wall: float 
                     "timer_overhead": int.from_bytes(head[4:], "little")}
         finally:
             machine.close()
+    return data, info
+
+
+def execute(build: Build, jobs: list[Job], limit_ms: int = 600_000, wall: float = 900.0) -> tuple[list[Answer], dict]:
+    """Runs the jobs in one emulator run. Returns the answers and what the emulator says about the run."""
+    blob = struct.pack("<H", len(jobs)) + b"".join(job.pack() for job in jobs)
+    data, info = execute_raw(build, blob, limit_ms, wall)
     return parse(data, jobs), info
 
 

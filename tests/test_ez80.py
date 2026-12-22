@@ -1,5 +1,6 @@
 """The runtime on the emulated eZ80 (24-bit int, 24-bit sums) against the Python interpreter and the host C build.
 
+The build has the assembly kernels of runtime/ez80; --kernels c runs the portable C ones instead.
 A larger run: python tests/test_ez80.py --programs 20000 [--size 1] [--seed 0] [--workers 8]
 Needs WAGGLE_CEDEV and WAGGLE_CEMU; skipped without them.
 """
@@ -26,7 +27,7 @@ from waggle.export.fileformat import encode  # noqa: E402
 from waggle.export.graph import Op, Program, pack, unpack  # noqa: E402
 from waggle.targets import ti84ce  # noqa: E402
 
-SETTINGS = {"programs": 300, "size": 1, "seed": 0, "workers": 4}
+SETTINGS = {"programs": 300, "size": 1, "seed": 0, "workers": 4, "kernels": "asm"}
 CALLS = 3               # so that the state carries something over
 BATCH_BYTES = 0xD000    # results of one emulator run (the harness has 0xDFD8)
 # A program whose results alone are larger than this (only with --size above 1) is counted as skipped.
@@ -126,7 +127,7 @@ def difference(case: Case, answer) -> str:
 
 
 def compare_programs(first: int, count: int, size: int, workers: int) -> dict:
-    built = ti84ce.build()
+    built = ti84ce.build(SETTINGS["kernels"])
     every = [make_case(seed, size) for seed in range(first, first + count)]
     cases = [case for case in every if result_bytes(case) <= BATCH_BYTES]
     groups = batches(cases)
@@ -202,7 +203,7 @@ class OnTheEz80(unittest.TestCase):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for name, value in SETTINGS.items():
-        parser.add_argument(f"--{name}", type=int, default=value)
+        parser.add_argument(f"--{name}", type=type(value), default=value)
     chosen, rest = parser.parse_known_args()
     SETTINGS.update(vars(chosen))
     unittest.main(argv=sys.argv[:1] + rest)

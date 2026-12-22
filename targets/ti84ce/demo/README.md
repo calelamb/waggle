@@ -11,6 +11,8 @@ emulated processor by `tests/test_ez80.py`; the home-screen, AppVar and key hand
 
     PATH="$WAGGLE_CEDEV/bin:$PATH" make          # gives bin/WGLDEMO.8xp
 
+The inner loops are the eZ80 assembly of `runtime/ez80/`; `make clean` and `make KERNELS=c` builds the C ones.
+
 ## The two AppVars
 
 | AppVar | What | Made with |

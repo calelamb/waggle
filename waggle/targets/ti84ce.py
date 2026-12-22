@@ -15,10 +15,10 @@ from dataclasses import dataclass
 
 from ..export.checks import FormatError
 from ..export.fileformat import from_bytes
-from ._ti84ce_build import Build, TargetError, build, missing
+from ._ti84ce_build import KERNELS, Build, TargetError, build, missing
 from ._ti84ce_jobs import BAD_JOB, OPEN_ONLY, OUTPUTS, PROFILE, TOO_BIG, TRACE, Answer, Call, Job, execute
 
-__all__ = ["Result", "TargetError", "available", "build", "missing", "run", "Job", "Call", "Answer", "execute",
+__all__ = ["KERNELS", "Result", "TargetError", "available", "build", "missing", "run", "Job", "Call", "Answer", "execute",
            "TRACE", "OUTPUTS", "PROFILE", "OPEN_ONLY", "TOO_BIG", "BAD_JOB"]
 
 
@@ -48,15 +48,17 @@ def _io_counts(model: bytes, inputs: list[bytes]) -> int:
     return len(program.outputs)
 
 
-def run(model: bytes, inputs: list[bytes], repeat: int = 1) -> Result:
+def run(model: bytes, inputs: list[bytes], repeat: int = 1, kernels: str = "asm") -> Result:
     """Opens the model, then runs it `repeat` times with these inputs (state carries over between runs).
+
+    kernels chooses the inner loops: "asm" (runtime/ez80) or "c" (runtime/kernels.c), same bytes either way.
 
     Raises TargetError if the emulated program does not finish, or the model needs more memory than the
     harness has (153,600 bytes). Then there is no number at all.
     """
     if not 1 <= repeat <= 0xFFFF:
         raise ValueError("repeat has to be 1 to 65535")
-    built = build()
+    built = build(kernels)
     job = Job(model, (b"".join(inputs),), OUTPUTS, repeat, n_outputs=_io_counts(model, list(inputs)))
     (answer,), _ = execute(built, [job])
     if answer.reason in (TOO_BIG, BAD_JOB):
