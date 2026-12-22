@@ -6,16 +6,17 @@
 
 const uint32_t wgl_model_bytes = sizeof(wgl_model_t);
 
-/* CRC-32 as in zlib, four bits at a time: small table, no memory to fill first. */
-static uint32_t wgl_crc32(const uint8_t *p, uint32_t n)
+/* CRC-32 as in zlib, four bits at a time: small table, no memory to fill first. `crc` is the CRC of what
+ * came before, 0 at the start, so a CRC can be made in pieces. */
+uint32_t wgl_crc32_update(uint32_t crc, const uint8_t *p, uint32_t n)
 {
     static const uint32_t table[16] = {
         0x00000000ul, 0x1DB71064ul, 0x3B6E20C8ul, 0x26D930ACul, 0x76DC4190ul, 0x6B6B51F4ul, 0x4DB26158ul,
         0x5005713Cul, 0xEDB88320ul, 0xF00F9344ul, 0xD6D6A3E8ul, 0xCB61B38Cul, 0x9B64C2B0ul, 0x86D3D2D4ul,
         0xA00AE278ul, 0xBDBDF21Cul
     };
-    uint32_t crc = 0xFFFFFFFFul;
     uint32_t i;
+    crc ^= 0xFFFFFFFFul;
     for (i = 0; i < n; i++) {
         crc ^= p[i];
         crc = (crc >> 4) ^ table[crc & 15u];
@@ -46,7 +47,7 @@ static uint8_t wgl_read_header(wgl_model_t *m, const uint8_t *file, uint32_t siz
         return WGL_E_HEADER;
     if (start > size || wgl_rd32(file + 20) != size - start)
         return WGL_E_SIZE;
-    if (wgl_crc32(file + WGL_HEADER_BYTES, size - WGL_HEADER_BYTES) != wgl_rd32(file + 24))
+    if (wgl_crc32_update(0, file + WGL_HEADER_BYTES, size - WGL_HEADER_BYTES) != wgl_rd32(file + 24))
         return WGL_E_CRC;
     return WGL_OK;
 }

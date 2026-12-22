@@ -50,6 +50,9 @@ class Examples(unittest.TestCase):
     def test_learning_on_device(self) -> None:
         self.assertIn("accuracy after learning", self.run_quick("04_learning_on_device.py"))
 
+    def test_guarded_learning_on_device(self) -> None:
+        self.assertIn("batches of 20 refused", self.run_quick("04_learning_on_device.py", "--guard"))
+
 
 if __name__ == "__main__":
     unittest.main()

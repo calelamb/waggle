@@ -8,6 +8,10 @@ can show what the calculator will learn, and check that the C runtime learns exa
 
     python examples/04_learning_on_device.py            # about 10 s
     python examples/04_learning_on_device.py --quick    # for the tests
+    python examples/04_learning_on_device.py --guard    # wgl_learn_guarded instead of wgl_learn
+
+With --guard the calculator learns in batches of 20 and keeps a batch only if it then gets at least as many
+of the 100 kept printed digits right as before (DESIGN.md, section 13).
 """
 from __future__ import annotations
 
@@ -38,6 +42,7 @@ YOUR_HAND = (
 )
 RATE = 0.05
 PASSES = 3
+BATCH = 20      # examples of the stream in one guarded call
 
 
 def handwritten(count: int, seed: int, noise: float = 0.03) -> tuple[np.ndarray, np.ndarray]:
@@ -117,8 +122,44 @@ def learn_on_device(program, stream: tuple) -> tuple[bytes, int | None, int]:
     return twin.learn_block(), (twin.steps if c is not None else None), twin.skipped
 
 
+def learn_guarded(program, stream: tuple, kept: tuple) -> tuple[bytes, int | None, int, int, int]:
+    """Like learn_on_device, in batches that are kept only if the kept printed digits don't get worse.
+
+    Returns the learn memory, how many calls C checked (None without a compiler), the skipped rows,
+    and how many of how many batches were refused.
+    """
+    twin = interp.Interpreter(program)
+    twin.learn_start()
+    c = None
+    if shutil.which("cc"):
+        from waggle.runtime import host
+        c = host.Model(program.to_bytes())
+        c.learn_start()
+    inp = program.tensors[program.inputs[0]]
+
+    def record(x: np.ndarray, label: int) -> bytes:
+        return pack(interp.quantize_input(x, inp.dtype, inp.scale), inp.dtype) + bytes([int(label)])
+
+    kept_bytes = b"".join(record(x, y) for x, y in zip(*kept))
+    calls, refused = 0, 0
+    for _ in range(PASSES):
+        for start in range(0, len(stream[1]), BATCH):
+            x, y = stream[0][start:start + BATCH], stream[1][start:start + BATCH]
+            accepted = twin.learn_guarded(x, y, *kept)
+            calls, refused = calls + 1, refused + (not accepted)
+            if c is not None:
+                batch = b"".join(record(a, b) for a, b in zip(x, y))
+                if (c.learn_guarded(batch, kept_bytes, len(y), len(kept[1])), c.learn_block()) != (
+                        accepted, twin.learn_block()):
+                    raise SystemExit("C and Python learned different bytes: a bug in Waggle")
+    return twin.learn_block(), (calls if c is not None else None), twin.skipped, refused, calls
+
+
 def main() -> None:
-    args = common.arguments(__doc__.splitlines()[0]).parse_args()
+    parser = common.arguments(__doc__.splitlines()[0])
+    parser.add_argument("--guard", action="store_true", help="learn in batches kept only if nothing is lost")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
     wg.manual_seed(0)
     seen = 40 if args.quick else 200
     train = data.digits(600 if args.quick else 2000)
@@ -132,7 +173,10 @@ def main() -> None:
     printed, kept = data.digits(300, seed=3).arrays, data.digits(100, seed=4).arrays
     stream = with_rehearsal(mine, kept)
     before = accuracy(program, None, *mine_test)
-    block, checked, skipped = learn_on_device(program, stream)
+    if args.guard:
+        block, checked, skipped, refused, calls = learn_guarded(program, stream, kept)
+    else:
+        block, checked, skipped = learn_on_device(program, stream)
     after = accuracy(program, block, *mine_test)
     in_float = float_baseline(model, stream, mine_test)
 
@@ -142,8 +186,12 @@ def main() -> None:
     print(f"printed digits, before -> after:         {accuracy(program, None, *printed):.3f} -> "
           f"{accuracy(program, block, *printed):.3f}")
     print(f"learn memory on the device: {len(block)} bytes; rows skipped to keep the sum bound: {skipped}")
+    if args.guard:
+        print(f"guard: {refused} of {calls} batches of {BATCH} refused, the {len(kept[1])} kept printed digits "
+              "never got worse")
     if checked is not None:
-        print(f"C runtime: {checked} learning steps, the same learn memory as the Python twin after every one")
+        what = "guarded calls" if args.guard else "learning steps"
+        print(f"C runtime: {checked} {what}, the same learn memory as the Python twin after every one")
     out = args.out / "learned.wgl"
     with_learned(program, block).save(out)
     program.save(args.out / "learner.wgl")

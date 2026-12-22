@@ -1,7 +1,7 @@
 """The learn memory as bytes (DESIGN.md, section 11): where everything lies, how a fresh one looks, whether a
 saved one is allowed, and a new program with what was learned written into it.
 
-steps u32, skipped u32, then for each record W i8[out, n], M i16[out, n], B i24[out], G i8[out].
+steps u32, skipped u32, receipt u32, then for each record W i8[out, n], M i16[out, n], B i24[out], G i8[out].
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import numpy as np
 from .checks import SUM_LIMIT, FormatError, Reason, row_bounds, validate, weight_values
 from .graph import DType, Program, pack, unpack
 
-HEAD = 8
+HEAD = 12                      # steps, skipped, receipt
 MASTER_LIMIT = 32639
 BIAS_LIMIT = (1 << 23) - 1
 

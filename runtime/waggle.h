@@ -12,6 +12,10 @@
  *
  *     wgl_learn_start(&m, mem);                            wgl_learn_memory(&m) bytes; save them to keep what was learned
  *     wgl_run(&m); wgl_learn(&m, label);                   one step for each example
+ *
+ * or in batches that are kept only if the model is no worse for them (DESIGN.md, section 13):
+ *
+ *     wgl_learn_guarded(&m, batch, n, kept, k, spare, &accepted);
  */
 #ifndef WAGGLE_H
 #define WAGGLE_H
@@ -73,5 +77,12 @@ uint8_t wgl_learn_start(wgl_model_t *m, uint8_t *mem);
 uint8_t wgl_learn_resume(wgl_model_t *m, uint8_t *mem);
 /* One learning step towards class `target`, after a successful wgl_run. 0, or a WGL_E_ reason. */
 uint8_t wgl_learn(wgl_model_t *m, uint8_t target);
+/* Learns from the n examples of `batch`, and keeps what it learned only if the model then gets at least as
+ * many of the k examples of `kept` right as before; else the learn memory is put back byte for byte.
+ * An example is the bytes of input 0 followed by one target byte. spare: wgl_learn_memory(m) bytes.
+ * The state is cleared before the kept examples, before the batch and before the kept examples again,
+ * and a new run is needed afterwards. 0, or a WGL_E_ reason: then nothing was learned. */
+uint8_t wgl_learn_guarded(wgl_model_t *m, const uint8_t *batch, uint16_t n, const uint8_t *kept, uint16_t k,
+                          uint8_t *spare, bool *accepted);
 
 #endif

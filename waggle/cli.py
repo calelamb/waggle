@@ -18,9 +18,11 @@ from typing import Any
 
 import numpy as np
 
-from waggle import __version__, interp
-from waggle.export import FormatError, Reason, from_bytes
+from waggle import __version__, interp, learn
+from waggle.export import FormatError, Reason, from_bytes, with_learned
+from waggle.export.checks import weight_values
 from waggle.export.graph import DType, Program, pack, unpack
+from waggle.export.learnblock import layout, read_rows
 
 CLOCK_HZ = 48_000_000
 FLAG_NAMES = {1: "RELU", 2: "WIDE", 4: "CAUSAL"}
@@ -319,6 +321,73 @@ def cmd_bench(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- what a device learned ----
+
+def read_block(path: str) -> bytes:
+    """A learn memory from a file: the payload of an AppVar (.8xv), else the bytes as they are."""
+    data = read_file(path)
+    ti = optional("waggle.export.ti", "learned")
+    if not data.startswith(ti.SIGNATURE):
+        return data
+    try:
+        return ti.from_8xv(data)[1]
+    except ValueError as error:
+        raise CliError(f"{path} is refused: {error}", 1) from None
+
+
+def open_block(program: Program, path: str) -> interp.Interpreter:
+    """The twin with the block attached, after the checks of wgl_learn_resume."""
+    twin = interp.Interpreter(program)
+    try:
+        twin.learn_resume(read_block(path))
+    except FormatError as error:
+        raise CliError(f"{path} is refused, reason {int(error.reason)} ({error})", 1) from None
+    return twin
+
+
+def _changes(program: Program, block: bytes) -> list[str]:
+    """For each learning layer, how far its weights are from the file, in stored steps."""
+    lines = []
+    for layer in layout(program):
+        then = weight_values(program, program.ops[layer.op].inputs[1])
+        moved = np.abs(read_rows(block, layer)[0] - then)
+        lines.append(f"operation {layer.op}, weights {_shape(then.shape)}: {int((moved > 0).sum())} of "
+                     f"{moved.size} differ from the file, mean |change| {moved.mean():.3f}")
+    return lines
+
+
+def _check_log(program: Program, block: bytes, path: str) -> bool:
+    try:
+        log = learn.Log.load(path)
+        verdict = learn.verify(program, block, log.inputs, log.targets)
+    except (OSError, ValueError) as error:
+        raise CliError(f"cannot check the log {path}: {error}") from None
+    if verdict.same:
+        print(f"log: the same, byte for byte, after replaying {verdict.steps} examples")
+        return True
+    where = verdict.first_difference
+    found = "where they parted can't be told" if where is None else f"they parted at example {where} (from 0)"
+    print(f"log: NOT the same after replaying {verdict.steps} examples; {found}")
+    return False
+
+
+def cmd_learned(args: argparse.Namespace) -> int:
+    _, program = open_model(args.model)
+    twin = open_block(program, args.block)
+    block = twin.learn_block()
+    print(f"steps {twin.steps}, rows skipped {twin.skipped}, receipt {twin.receipt:08x}")
+    print("\n".join(_changes(program, block)))
+    if args.log and not _check_log(program, block, args.log):
+        return 1                                # what the log does not explain is not written out
+    if args.freeze:
+        try:
+            with_learned(program, block).save(args.freeze)
+        except (ValueError, OSError) as error:
+            raise CliError(f"not written: {error}", 1) from None
+        print(f"wrote {args.freeze} with the learned weights")
+    return 0
+
+
 # ---- the parser ----
 
 def _positive(text: str) -> int:
@@ -352,6 +421,10 @@ def _add_commands(commands: argparse._SubParsersAction) -> None:
     bench = command("bench", cmd_bench, "count cycles on the emulated TI-84 Plus CE")
     bench.add_argument("--input", nargs="+", action="extend", metavar="X.npy")
     bench.add_argument("--repeat", type=_positive, default=1)
+    learned = command("learned", cmd_learned, "look at what a device learned, and check it")
+    learned.add_argument("block", metavar="BLOCK", help="the learn memory, as an AppVar (.8xv) or raw bytes")
+    learned.add_argument("--log", metavar="EXAMPLES.npz", help="arrays 'inputs' and 'targets': replay and compare")
+    learned.add_argument("--freeze", metavar="OUT.wgl", help="write the model with the learned weights")
 
 
 def build_parser() -> argparse.ArgumentParser:
