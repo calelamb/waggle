@@ -1,0 +1,301 @@
+# Written by targets/ti84ce/measure.py. Do not edit by hand.
+title = "TI-84 Plus CE (eZ80, 48 MHz, 24-bit), emulated"
+clock_hz = 48000000
+ram_bytes = 60690          # heap and bss of a CE program: 0xD052C6 to 0xD13FD8
+vram_bytes = 153600        # the screen's memory at 0xD40000, free only if the program does not draw
+appvar_bytes = 65505       # data of one AppVar
+archive_bytes = 3145728    # user archive flash
+run_overhead_cycles = 222   # wgl_run beside its operations
+code_bytes = 27267         # the runtime's code and constants
+program_bytes = 29913      # the harness program with the C library routines it pulls in
+
+[sources]
+clock_hz = "TI's published specification of the TI-84 Plus CE; boot.s sets the 48 MHz speed"
+ram_bytes = "CEdev meta/makefile.mk: BSSHEAP_LOW and BSSHEAP_HIGH"
+vram_bytes = "320 x 240 pixels of 2 bytes, the LCD buffer of the CE C toolchain"
+appvar_bytes = "DESIGN.md section 12 (TI-OS limits a variable to under 64 KB)"
+archive_bytes = "TI's published specification (3 MB of user archive); not checked here"
+code_bytes = "objdump of the runtime's object files"
+
+[provenance]
+date = "2026-12-22"
+cedev = "v15.0"
+cemu = "664c3449b12dcff75b576f19e6a037fc327c0ee2"
+emulator_status = "device=0 revision=3 python=0 run-rate=1000"
+flags = "-Oz -DWGL_SUM24 -D__TICE__=1"
+machine = "emulated revision M hardware, stub ROM, LCD memory traffic not modelled: a floor"
+
+[[op]]
+op = "LINEAR"
+dtype = "I8"
+a = 110602.8
+b = 8494.789
+c = 649.164
+d = 0.000
+mean_error = 0.0060
+max_error = 0.0565
+samples = 60
+
+[[op]]
+op = "LINEAR"
+dtype = "I4"
+a = 115163.9
+b = 8578.880
+c = 1897.894
+d = 0.000
+mean_error = 0.0038
+max_error = 0.0334
+samples = 60
+
+[[op]]
+op = "LINEAR"
+dtype = "T2"
+a = 115745.5
+b = 8581.739
+c = 2010.662
+d = 0.000
+mean_error = 0.0061
+max_error = 0.0672
+samples = 60
+
+[[op]]
+op = "CONV2D"
+dtype = "I8"
+a = 130918.1
+b = 14943.008
+c = 662.479
+d = 5418.283
+mean_error = 0.0380
+max_error = 0.1292
+samples = 60
+
+[[op]]
+op = "CONV2D"
+dtype = "I4"
+a = 131918.7
+b = 15928.725
+c = 1889.350
+d = 5381.480
+mean_error = 0.0414
+max_error = 0.1687
+samples = 60
+
+[[op]]
+op = "CONV2D"
+dtype = "T2"
+a = 138743.7
+b = 14470.242
+c = 2047.964
+d = 5510.146
+mean_error = 0.0363
+max_error = 0.2236
+samples = 60
+
+[[op]]
+op = "DWCONV2D"
+dtype = "I8"
+a = 123122.8
+b = 14344.798
+c = 697.862
+d = 6283.264
+mean_error = 0.0383
+max_error = 0.1439
+samples = 60
+
+[[op]]
+op = "DWCONV2D"
+dtype = "I4"
+a = 133186.8
+b = 15001.228
+c = 1967.662
+d = 5359.578
+mean_error = 0.0395
+max_error = 0.1569
+samples = 60
+
+[[op]]
+op = "DWCONV2D"
+dtype = "T2"
+a = 132339.9
+b = 13979.061
+c = 1576.853
+d = 7478.443
+mean_error = 0.0403
+max_error = 0.1218
+samples = 60
+
+[[op]]
+op = "EMBED"
+dtype = "I8"
+a = 81653.9
+b = 5.111
+c = 3686.186
+d = 0.000
+mean_error = 0.0006
+max_error = 0.0020
+samples = 60
+
+[[op]]
+op = "EMBED_SUM"
+dtype = "I8"
+a = 88753.7
+b = 4688.198
+c = 682.064
+d = 0.000
+mean_error = 0.0332
+max_error = 0.1743
+samples = 60
+
+[[op]]
+op = "LUT"
+dtype = "I8"
+a = 80891.4
+b = 198.966
+c = 0.000
+d = 0.000
+mean_error = 0.0006
+max_error = 0.0032
+samples = 60
+
+[[op]]
+op = "ADD"
+dtype = "I8"
+a = 80868.2
+b = 5051.151
+c = 0.000
+d = 0.000
+mean_error = 0.0146
+max_error = 0.0553
+samples = 60
+
+[[op]]
+op = "MUL"
+dtype = "I8"
+a = 80764.8
+b = 4910.786
+c = 0.000
+d = 0.000
+mean_error = 0.0177
+max_error = 0.0552
+samples = 60
+
+[[op]]
+op = "CONCAT"
+dtype = "I8"
+a = 94717.1
+b = 3.066
+c = 2739.443
+d = 0.000
+mean_error = 0.1006
+max_error = 0.2495
+samples = 60
+
+[[op]]
+op = "MAXPOOL2D"
+dtype = "I8"
+a = 64023.6
+b = 3852.019
+c = 1306.125
+d = 610.337
+mean_error = 0.0399
+max_error = 0.1865
+samples = 60
+
+[[op]]
+op = "AVGPOOL2D"
+dtype = "I8"
+a = 64041.3
+b = 7955.634
+c = 290.320
+d = 1247.174
+mean_error = 0.0359
+max_error = 0.1312
+samples = 60
+
+[[op]]
+op = "MATMUL"
+dtype = "I8"
+a = 83887.8
+b = 6229.241
+c = 660.706
+d = 0.000
+mean_error = 0.0187
+max_error = 0.0751
+samples = 60
+
+[[op]]
+op = "SOFTMAX"
+dtype = "I8"
+a = 83772.8
+b = 8.119
+c = 7739.409
+d = 3566.233
+mean_error = 0.0005
+max_error = 0.0028
+samples = 60
+
+[[op]]
+op = "WSUM"
+dtype = "I8"
+a = 84886.6
+b = 5937.008
+c = 993.456
+d = 0.000
+mean_error = 0.0213
+max_error = 0.1060
+samples = 60
+
+[[op]]
+op = "ARGMAX"
+dtype = "I8"
+a = 58459.0
+b = 0.000
+c = 2942.608
+d = 0.000
+mean_error = 0.0158
+max_error = 0.1219
+samples = 60
+
+[[op]]
+op = "COPY"
+dtype = "I8"
+a = 57344.4
+b = 7.033
+c = 0.000
+d = 0.000
+mean_error = 0.0006
+max_error = 0.0022
+samples = 60
+
+[[op]]
+op = "REQUANT"
+dtype = "I8"
+a = 57380.6
+b = 3538.221
+c = 0.000
+d = 0.000
+mean_error = 0.0250
+max_error = 0.0651
+samples = 60
+
+[[op]]
+op = "ARGMAX"
+dtype = "I16"
+a = 56803.2
+b = 0.000
+c = 3750.873
+d = 0.000
+mean_error = 0.0288
+max_error = 0.1567
+samples = 60
+
+[[op]]
+op = "REQUANT"
+dtype = "I16"
+a = 57182.2
+b = 3768.884
+c = 0.000
+d = 0.000
+mean_error = 0.0193
+max_error = 0.0570
+samples = 60
