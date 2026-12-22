@@ -405,6 +405,8 @@ result.best.program          # the most accurate candidate inside the budget (ti
 - One row per candidate: config, accuracy (twin), float accuracy, ms (device model, labelled measured or estimate), RAM, file bytes, fits or the reason it doesn't, and seconds spent.
 - `front` is the Pareto set over (accuracy up, ms down, file down) among candidates that fit. `best` is the most accurate of those.
 
+**Held out.** `best` is chosen on `test`, so its `test` accuracy is optimistic (W-015: by 1.5 points). `holdout=(x, y)` is measured on the twin for every trained candidate and never used to choose; the table shows it as `held`.
+
 **Not in 0.1.** Early stopping of weak candidates (successive halving), a search over operations, and a search over learning rates.
 
 **Prior work.** Hardware-aware architecture search for microcontrollers is a field: MCUNet's TinyNAS with its co-designed engine ([Lin et al. 2020](https://arxiv.org/abs/2007.10319)), per-operation latency tables measured on the chip ([MicroNAS](https://arxiv.org/abs/2310.18384)), and mixed-precision search for MCUs. Waggle claims nothing new about the search. What it adds is the honesty of the table: no float stand-in for the device's accuracy, and no operation count standing in for its time.

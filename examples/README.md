@@ -13,8 +13,8 @@ Each one trains a small model, rounds it, compiles it to a `.wgl` file, checks t
 | [`01_digits.py`](01_digits.py) | two linear layers, int4 (or `--weights int8`) | the whole path, accuracy on digits it never saw |
 | [`02_next_letter.py`](02_next_letter.py) | embedding and causal self-attention | tokens in, a letter out, text written in whole numbers |
 | [`03_sine_gru.py`](03_sine_gru.py) | a GRU | a step program: one call per time step, state in between |
-
-Number 04 is kept for learning on the device.
+| [`04_learning_on_device.py`](04_learning_on_device.py) | two linear layers, int8, both learning | the calculator learns a new handwriting; `--guard` keeps a batch only if kept digits don't get worse |
+| [`06_fit_to_a_budget.py`](06_fit_to_a_budget.py) | 21 candidates: widths × int8, int4, ternary | the most accurate model that runs within a time budget on the TI-84 CE, with exact accuracy and measured cycles |
 
 Measured on an Apple M3 Max (Python 3.12.5, NumPy 2.5.5), without `--quick`:
 

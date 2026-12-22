@@ -143,25 +143,25 @@ Result:
 Surprise:
 Next:
 
-### W-015  The budget search beats the hand-picked model         status: proposed
+### W-015  The budget search beats the hand-picked model         status: confirmed
 Claim:          On digits, `fit.search` over 12 or more candidates with a time budget equal to example 01's model on the TI-84 CE finds a candidate at least 2 points more accurate (exact, on the twin) than example 01's int4 35 -> 24 -> 10 on the same test set.
 Why it might be true: example 01's shape was picked by hand, once; int8 weights cost less time per multiply-add on the eZ80 than int4, so the same time buys a wider int8 layer.
 Prediction:     Claude p=0.55. Against it: the hand model is already near this dataset's ceiling (0.903 in float).
 Cheapest test:  example 06. Minutes.
 Kill criterion: no candidate in budget is 2 points better.
-Result:
-Surprise:
-Next:
+Result:         Confirmed on seed 0 (example 06, M3 Max, 13 s for 21 candidates, cost table ti84ce.toml of 2026-12-22, portable C kernels). Budget 55.41 ms. Best: int8 35 -> 48 -> 10, 0.943 against the hand-picked 0.897 on the 300 test digits (+4.7), and 0.936 against 0.904 on 3,000 held-out digits that chose nothing (+3.2), while 17% faster (45.92 ms) and 2.8 times the file (2,602 bytes). Over seeds 0 to 7 (stream G): +4.7, +1.7, +3.7, +4.0, +0.3, +0.3, +2.0, +5.0 on test, at least 2 points in 5 of 8; on fresh digits -0.7 to +3.5, mean +2.6. Six candidates were dropped untrained, over the time budget.
+Surprise:       The table's best is chosen on the same 300 digits it reports, so its accuracy is optimistic by about a point and a half here (+4.7 on test against +3.2 held out). fit.search now takes holdout=, measured on the twin and never used to choose.
+Next:           Rerun after the assembly kernels (W-009) change the cost table: the ranking of int8 against int4 is a property of the kernels, not of the model.
 
-### W-016  Long shot: fewer bits pay off when time is the limit  status: proposed
+### W-016  Long shot: fewer bits pay off when time is the limit  status: refuted
 Claim:          With a time budget and no file-size limit, an int4 or ternary candidate is on the Pareto front of the digits search on the TI-84 CE, with the cost table in force when the search runs.
 Why it might be true: fewer bits allow more weights per byte read, and with assembly kernels (W-009) the cost per multiply-add may no longer favour int8.
 Prediction:     Claude p=0.15. Against it: with the portable kernels an int4 multiply-add costs about 3 times an int8 one (ti84ce.toml), so int8 wins on time; fewer bits win on file size, which this budget doesn't limit.
 Cheapest test:  example 06 with --no-file-limit. Minutes.
 Kill criterion: only int8 candidates on the front.
-Result:
-Surprise:
-Next:
+Result:         Refuted as meant; confirmed as worded, which is my error. The front in DESIGN 15 has three axes (accuracy, ms, file), so int4 and ternary candidates are on it at seed 0 (6 of 10 front rows), but only because they are smaller files. On accuracy and time alone, no int4 or ternary candidate is undominated in any of seeds 0 to 7: at every width int8 was both faster and more accurate (for example 35 -> 16 -> 10: int8 0.913 in 20.78 ms, int4 0.853 in 39.75 ms, ternary 0.717 in 41.47 ms). Scored as refuted, because the question was whether fewer bits pay off when time is the limit.
+Surprise:       With the portable kernels a ternary multiply-add is slower than an int8 one, though it needs no multiply: unpacking 2-bit weights costs more than the eZ80's multiply saves.
+Next:           Rerun after W-009's assembly kernels. Lesson for writing cards: name the axes of any front in the claim itself.
 
 ### W-017  A probe run on a laptop predicts the laptop            status: proposed
 Claim:          A device table made by `waggle probe` on the host (M3 Max, clock_gettime, 30 samples per operation) predicts the time of one run of each of examples 01 to 03's models within 25% of the time measured with the probe's own timer.
@@ -203,6 +203,8 @@ Next:
 | W-004 | 0.55 | confirmed |
 | W-005 | 0.10 | refuted |
 | W-011 | 0.45 | refuted |
+| W-015 | 0.55 | confirmed |
+| W-016 | 0.15 | refuted |
 | W-018 | 0.25 | refuted |
 
 Five settled cards are too few to score. So far the confirmed ones had p ≥ 0.55 and the long shot failed, but its first half (big rates) came true: the next long shots should name their regime.

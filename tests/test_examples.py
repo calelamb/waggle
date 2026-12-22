@@ -14,7 +14,8 @@ from waggle.export import load
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 SAVED = {"01_digits.py": "digits.wgl", "02_next_letter.py": "next_letter.wgl", "03_sine_gru.py": "sine_gru.wgl",
-         "04_learning_on_device.py": "learner.wgl"}
+         "04_learning_on_device.py": "learner.wgl",
+         "06_fit_to_a_budget.py": "best.wgl"}
 AGREE = {"04_learning_on_device.py": "the same learn memory as the Python twin"}
 
 

@@ -80,6 +80,7 @@ class Row:
     reason: str                     # why it does not fit, "" if it does
     seconds: float                  # spent on this candidate, on this computer
     program: Program | None         # trained and compiled; None for a candidate that was not trained
+    holdout: float | None = None    # on the twin, on data the choice of `best` never saw (search(holdout=...))
 
 
 @dataclass(frozen=True)
@@ -92,12 +93,19 @@ class Result:
 
     def __str__(self) -> str:
         width = max(9, *(len(_describe(r.config)) for r in self.rows))
+        held = f" {'held':>6}" if self._held else ""
         lines = [f"{self.title}; budget: {self.budget}",
-                 f"  {'candidate':<{width}} {'twin':>6} {'float':>6} {'ms':>9} {'time is':<8} {'RAM':>7} "
+                 f"  {'candidate':<{width}} {'twin':>6}{held} {'float':>6} {'ms':>9} {'time is':<8} {'RAM':>7} "
                  f"{'file':>7} {'sec':>6}  fits"]
         lines += [self._line(r, width) for r in self.rows]
         lines.append("* on the front, > the best" if self.best else "nothing fits the budget")
+        if self._held:
+            lines.append("twin: accuracy on `test`, which chose the best; held: on the held-out set, which chose nothing")
         return "\n".join(lines)
+
+    @property
+    def _held(self) -> bool:
+        return any(r.holdout is not None for r in self.rows)
 
     def _line(self, r: Row, width: int) -> str:
         mark = ">" if r is self.best else "*" if any(r is f for f in self.front) else " "
@@ -105,7 +113,8 @@ class Result:
         def cell(value: float | None, form: str, size: int) -> str:
             return f"{'-' if value is None else format(value, form):>{size}}"
 
-        return (f"{mark} {_describe(r.config):<{width}} {cell(r.accuracy, '.3f', 6)} "
+        held = f" {cell(r.holdout, '.3f', 6)}" if self._held else ""
+        return (f"{mark} {_describe(r.config):<{width}} {cell(r.accuracy, '.3f', 6)}{held} "
                 f"{cell(r.float_accuracy, '.3f', 6)} {cell(r.ms, '.2f', 9)} {r.label or '-':<8} "
                 f"{cell(r.ram, ',', 7)} {cell(r.file, ',', 7)} {r.seconds:>6.1f}  "
                 f"{'yes' if r.fits else 'no: ' + r.reason}")
@@ -192,6 +201,7 @@ class _Task:
     lr: float
     seed: int
     learn: Learn | None
+    holdout: tuple[np.ndarray, np.ndarray] | None
 
 
 @dataclass(frozen=True)
@@ -319,8 +329,9 @@ def _finish(task: _Task, candidate: _Candidate) -> Row:
         return replace(_unfinished(candidate, f"does not compile: {error}", spent), float_accuracy=in_float)
     cost = _cost_of(task, program)
     accuracy = _twin_accuracy(program, task.x, task.y)
+    held = _twin_accuracy(program, *task.holdout) if task.holdout is not None else None
     return Row(candidate.config, accuracy, in_float, cost.ms, cost.label, cost.ram, cost.file, not cost.reasons,
-               "; ".join(cost.reasons), candidate.seconds + time.perf_counter() - started, program)
+               "; ".join(cost.reasons), candidate.seconds + time.perf_counter() - started, program, held)
 
 
 def _configs(candidates: Iterable[dict]) -> list[dict]:
@@ -337,10 +348,18 @@ def _configs(candidates: Iterable[dict]) -> list[dict]:
     return [dict(config) for config in configs]
 
 
+def _pair(data: tuple[Any, Any], name: str) -> tuple[np.ndarray, np.ndarray]:
+    x, y = (np.asarray(getattr(a, "data", a) if isinstance(a, Tensor) else a) for a in data)
+    if not len(x) or len(x) != len(y):
+        raise ValueError(f"{name} needs as many answers as inputs, got {len(x)} and {len(y)}")
+    return x, y
+
+
 def search(
     build: Callable[[dict], nn.Module], candidates: Iterable[dict], *, train: Iterable,
     test: tuple[Any, Any], example: Any, device: str = "ti84ce", budget: Budget = Budget(), epochs: int,
     fine: int, lr: float = 1e-2, seed: int = 0, learn: Learn | None = None,
+    holdout: tuple[Any, Any] | None = None,
 ) -> Result:
     """Train and measure every candidate that the budget allows.
 
@@ -348,14 +367,15 @@ def search(
     quant.prepare. train: (x, y) batches that can be read many times. test: (x, y) with class numbers.
     example: one input with a batch in front. device: a name or a path that device.report takes.
     epochs in float, then `fine` epochs with rounded weights. learn: compile for learning on the device.
+    holdout: (x, y) measured on the twin for every trained candidate but never used to choose; `best` is chosen
+    on `test`, so its `test` accuracy is optimistic and its `holdout` accuracy is not.
     """
     configs = _configs(candidates)
     if iter(train) is train:
         raise ValueError("train can be read only once; give a DataLoader or a list of batches")
-    x, y = (np.asarray(getattr(a, "data", a) if isinstance(a, Tensor) else a) for a in test)
-    if not len(x) or len(x) != len(y):
-        raise ValueError(f"test needs as many answers as inputs, got {len(x)} and {len(y)}")
-    task = _Task(build, train, x, y, example, device, budget, epochs, fine, lr, seed, learn)
+    x, y = _pair(test, "test")
+    held = _pair(holdout, "holdout") if holdout is not None else None
+    task = _Task(build, train, x, y, example, device, budget, epochs, fine, lr, seed, learn, held)
     checked = [_check(task, config) for config in configs]  # every bad config is found before any training
     rows = tuple(_finish(task, candidate) for candidate in checked)
     title = next((c.cost.title for c in checked if c.cost), str(device))

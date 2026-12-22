@@ -142,6 +142,27 @@ class Measuring(unittest.TestCase):
         self.assertEqual(wg.generator().bit_generator.state, expected)
 
 
+class HeldOut(unittest.TestCase):
+    HELD = tuple(data.digits(30, seed=2).arrays)
+
+    def test_measured_on_the_twin_and_never_used_to_choose(self) -> None:
+        configs = [{"h": 8}, {"h": 16, "weights": "int4"}]
+        plain, held = search(configs), search(configs, holdout=self.HELD)
+        for a, b in zip(plain.rows, held.rows):
+            self.assertIsNone(a.holdout)
+            self.assertEqual((a.accuracy, a.program.to_bytes()), (b.accuracy, b.program.to_bytes()))
+            machine = interp.Interpreter(b.program)
+            answers = [int(machine.run(x)[0]) for x in self.HELD[0]]
+            self.assertEqual(b.holdout, float(np.mean(np.array(answers) == self.HELD[1])))
+        self.assertEqual(plain.best.config, held.best.config)
+        self.assertIn("held", str(held))
+        self.assertNotIn("held", str(plain))
+
+    def test_a_holdout_without_answers_is_refused(self) -> None:
+        with self.assertRaisesRegex(ValueError, "holdout needs as many answers"):
+            search([{"h": 8}], holdout=(self.HELD[0], self.HELD[1][:3]))
+
+
 class CompileTrouble(unittest.TestCase):
     def test_untrained_compile_fails_then_the_candidate_is_trained_and_judged(self) -> None:
         real, calls = fit.compile_model, []
