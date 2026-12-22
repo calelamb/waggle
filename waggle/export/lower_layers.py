@@ -9,9 +9,11 @@ from waggle import nn
 from waggle.quant.formats import quantize_weight
 from waggle.quant.prepare import WeightHook
 
+from .checks import ACTIVATION, SUM_LIMIT, row_bounds
 from .graph import DType, Op
 from .lower_builder import Value
-from .lower_scale import SUM_LIMIT, ExportError, prove, too_large, worst_sum
+from .lower_learn import trainable_linear
+from .lower_scale import ExportError, prove, too_large
 
 if TYPE_CHECKING:
     from .lower_trace import Lowering
@@ -28,26 +30,23 @@ def _weight_kind(module: nn.Module, where: str) -> str:
     return hook.kind
 
 
-def _integer_bias(bias: nn.Parameter | None, scale: float) -> np.ndarray | None:
+def integer_bias(bias: np.ndarray | None, scale: float) -> np.ndarray | None:
     if bias is None:
         return None
-    return np.rint(np.asarray(bias.data, dtype=np.float64) / scale).astype(np.int64)
+    return np.rint(np.asarray(bias, dtype=np.float64) / scale).astype(np.int64)
 
 
-def fitted(
-    module: nn.Module, v: Value, where: str, rows: slice = slice(None),
-) -> tuple[np.ndarray, np.ndarray | None, float, str]:
-    """(weights, bias, weight scale, format) of some rows, with a proof that no sum leaves 24 bits.
+def coarsened(
+    values: np.ndarray, bias: np.ndarray | None, input_scale: float, q: np.ndarray, scale: float, kind: str,
+    where: str,
+) -> tuple[np.ndarray, np.ndarray | None, float]:
+    """(weights, bias, weight scale) with a proof that no sum leaves 22 bits, whatever the input holds.
 
-    int8 weights may get a coarser scale to fit; if that is not enough, this stops.
+    `values` and `bias` are the float ones of these rows, `q` their int form at `scale`. int8 weights may
+    get a coarser scale to fit; if that is not enough, this stops.
     """
-    kind = _weight_kind(module, where)
-    whole, scale = quantize_weight(module.weight.data, kind)
-    q, bias = whole[rows], None if module.bias is None else module.bias
-    part = None if bias is None else nn.Parameter(bias.data[rows])
-    b = _integer_bias(part, v.scale * scale)
-    worst = worst_sum(q, b, v.bound)
-    values = np.asarray(module.weight.data[rows], dtype=np.float64)
+    b = integer_bias(bias, input_scale * scale)
+    worst = int(row_bounds(q, b).max())
     while worst > SUM_LIMIT:
         factor = worst / SUM_LIMIT * 1.001
         if kind != "int8" or np.abs(np.rint(values / (scale * factor))).max() < _INT8_FLOOR:
@@ -56,8 +55,20 @@ def fitted(
                             "per output (a narrower layer, a smaller kernel, pooling before it) or coarser weights.")
         scale *= factor
         q = np.clip(np.rint(values / scale), -127, 127).astype(np.int64)
-        b = _integer_bias(part, v.scale * scale)
-        worst = worst_sum(q, b, v.bound)
+        b = integer_bias(bias, input_scale * scale)
+        worst = int(row_bounds(q, b).max())
+    return q, b, scale
+
+
+def fitted(
+    module: nn.Module, v: Value, where: str, rows: slice = slice(None),
+) -> tuple[np.ndarray, np.ndarray | None, float, str]:
+    """(weights, bias, weight scale, format) of some rows of a module."""
+    kind = _weight_kind(module, where)
+    whole, scale = quantize_weight(module.weight.data, kind)
+    values = np.asarray(module.weight.data[rows], dtype=np.float64)
+    bias = None if module.bias is None else module.bias.data[rows]
+    q, b, scale = coarsened(values, bias, v.scale, whole[rows], scale, kind, where)
     return q, b, scale, kind
 
 
@@ -78,6 +89,8 @@ def weighted(
 def linear(g: Lowering, module: nn.Linear, v: Value, where: str) -> Value:
     if v.shape[-1] != module.in_features:
         raise ExportError(f"{where}: expects {module.in_features} values per row, gets {v.shape}")
+    if id(module) in g.trainable:
+        return trainable_linear(g, module, v, where)
     flat = g.rows(v)
     shape = (*flat.shape[:-1], module.out_features)
     out = weighted(g, module, flat, Op.LINEAR, shape, where, g.scale_of(module, "output"))
@@ -115,8 +128,8 @@ def pool(g: Lowering, module: nn.Module, v: Value, where: str) -> Value:
     size, stride = module.kernel_size, module.stride
     shape = (_places(height, size, stride, 0, where), _places(width, size, stride, 0, where), channels)
     if isinstance(module, nn.MaxPool2d):
-        return g.writer.emit(Op.MAXPOOL2D, [v], shape, where, v.scale, params=(size, stride), bound=v.bound)
-    prove(where, size * size * v.bound, "Use a smaller pooling window.")
+        return g.writer.emit(Op.MAXPOOL2D, [v], shape, where, v.scale, params=(size, stride))
+    prove(where, size * size * ACTIVATION, "Use a smaller pooling window.")
     return g.writer.emit(Op.AVGPOOL2D, [v], shape, where, g.scale_of(module, "output"),
                          [v.scale / (size * size)], params=(size, stride))
 
@@ -137,15 +150,15 @@ def _ids(g: Lowering, v: Value, where: str) -> Value:
 
 def embedding(g: Lowering, module: nn.Module, v: Value, where: str) -> Value:
     ids = _ids(g, v, where)
-    table, scale, bound = _table(g, module, where)
+    table, scale, _ = _table(g, module, where)
     shape = (ids.shape[0], module.embedding_dim)
-    return g.writer.emit(Op.EMBED, [ids, table], shape, where, scale, bound=bound)
+    return g.writer.emit(Op.EMBED, [ids, table], shape, where, scale)
 
 
 def embedding_sum(g: Lowering, module: nn.Module, v: Value, where: str) -> Value:
     ids = _ids(g, v, where)
-    table, scale, bound = _table(g, module, where)
-    prove(where, ids.shape[0] * bound, "Sum fewer ids.")
+    table, scale, largest = _table(g, module, where)
+    prove(where, ids.shape[0] * largest, "Sum fewer ids.")
     return g.writer.emit(Op.EMBED_SUM, [ids, table], (module.embedding_dim,), where,
                          g.scale_of(module, "output"), [scale])
 

@@ -7,12 +7,13 @@ import zlib
 from pathlib import Path
 
 from .checks import MAX_BYTES, FormatError, Reason, validate
-from .graph import DType, Kind, Op, Operation, Program, Tensor
+from .graph import DType, Kind, LearnRecord, Op, Operation, Program, Tensor
 
 MAGIC = b"WGL1"
-HEADER = struct.Struct("<4sHHIIIIIBBH")
+HEADER = struct.Struct("<4sHHIIIIIBBBB")
 TENSOR = struct.Struct("<BBBB4HIf")
 OPERATION = struct.Struct("<BBBB4HHBB4h")
+RECORD = struct.Struct("<HHBBBBBBH")
 NONE = 0xFFFF
 
 
@@ -26,6 +27,11 @@ def _operation_bytes(op: Operation) -> bytes:
     return OPERATION.pack(op.code, op.flags, len(op.inputs), op.shift, *inputs, op.output, op.mult, 0, *op.params)
 
 
+def _record_bytes(r: LearnRecord) -> bytes:
+    return RECORD.pack(r.op, r.table, r.w_mult, r.w_shift, r.b_mult, r.b_shift, r.back_mult, r.back_shift,
+                       r.reserved)
+
+
 def encode(program: Program) -> bytes:
     """Writes the program as it is, without checking it. Use `to_bytes` unless you want a broken file."""
     p = program
@@ -34,9 +40,11 @@ def encode(program: Program) -> bytes:
         struct.pack(f"<{len(numbers)}H", *numbers),
         *(_tensor_bytes(t) for t in p.tensors),
         *(_operation_bytes(op) for op in p.ops),
+        *(_record_bytes(r) for r in p.learn),
     ])
     header = HEADER.pack(MAGIC, len(p.tensors), len(p.ops), p.arena_size, p.state_size, HEADER.size + len(body),
-                         len(p.weights), zlib.crc32(body + p.weights), len(p.inputs), len(p.outputs), 0)
+                         len(p.weights), zlib.crc32(body + p.weights), len(p.inputs), len(p.outputs),
+                         len(p.learn), 0)
     return header + body + p.weights
 
 
@@ -53,8 +61,11 @@ def _read_tensor(data: bytes, at: int) -> Tensor:
     dtype, kind, ndim, zero, *shape, offset, scale = TENSOR.unpack_from(data, at)
     _need(dtype <= DType.T2 and kind <= Kind.STATE and 1 <= ndim <= 4 and zero == 0, Reason.TENSOR,
           "unknown dtype, kind or number of dimensions")
-    _need(all(d == 1 for d in shape[ndim:]), Reason.TENSOR, "unused dimensions have to be 1")
-    return Tensor(DType(dtype), tuple(shape[:ndim]), Kind(kind), offset, scale)
+    _need(all(d == 1 for d in shape[ndim:]) and all(shape), Reason.TENSOR, "a side is 0, or an unused one is not 1")
+    tensor = Tensor(DType(dtype), tuple(shape[:ndim]), Kind(kind), offset, scale)
+    # here and not only in validate, so that the reason is the one the C runtime gives first
+    _need(tensor.count <= MAX_BYTES * 4 and tensor.nbytes <= MAX_BYTES, Reason.TENSOR, "a tensor is too large")
+    return tensor
 
 
 def _read_operation(data: bytes, at: int) -> Operation:
@@ -69,11 +80,12 @@ def _read_operation(data: bytes, at: int) -> Operation:
 def from_bytes(data: bytes) -> Program:
     """Reads and checks a .wgl file. Raises FormatError with a reason for anything that is wrong."""
     _need(HEADER.size <= len(data) <= MAX_BYTES, Reason.SIZE, "shorter than a header or larger than 16 MB")
-    magic, tensors, ops, arena, state, start, size, crc, ins, outs, zero = HEADER.unpack_from(data)
+    magic, tensors, ops, arena, state, start, size, crc, ins, outs, n_learn, zero = HEADER.unpack_from(data)
     _need(magic == MAGIC, Reason.MAGIC, "not a WGL1 file")
     tensor_at = HEADER.size + 2 * (ins + outs)
     op_at = tensor_at + TENSOR.size * tensors
-    _need(zero == 0 and start == op_at + OPERATION.size * ops, Reason.HEADER, "the header doesn't add up")
+    learn_at = op_at + OPERATION.size * ops
+    _need(zero == 0 and start == learn_at + RECORD.size * n_learn, Reason.HEADER, "the header doesn't add up")
     _need(start <= len(data) and size == len(data) - start, Reason.SIZE, "the file has the wrong length")
     _need(zlib.crc32(data[HEADER.size:]) == crc, Reason.CRC, "the file is damaged (CRC)")
     numbers = struct.unpack_from(f"<{ins + outs}H", data, HEADER.size)
@@ -85,6 +97,7 @@ def from_bytes(data: bytes) -> Program:
         weights=bytes(data[start:]),
         arena_size=arena,
         state_size=state,
+        learn=tuple(LearnRecord(*RECORD.unpack_from(data, learn_at + RECORD.size * k)) for k in range(n_learn)),
     )
     return validate(program)
 

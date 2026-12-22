@@ -6,7 +6,12 @@
  *     memcpy(wgl_input(&m, 0), x, wgl_input_size(&m, 0));
  *     if (wgl_run(&m) == WGL_OK) ... wgl_output(&m, 0) ...
  *
- * The sources are waggle.c, check.c, ops.c and kernels.c.
+ * The sources are all the .c files of this folder.
+ *
+ * A model with trainable layers can go on learning (DESIGN.md, section 11):
+ *
+ *     wgl_learn_start(&m, mem);                            wgl_learn_memory(&m) bytes; save them to keep what was learned
+ *     wgl_run(&m); wgl_learn(&m, label);                   one step for each example
  */
 #ifndef WAGGLE_H
 #define WAGGLE_H
@@ -26,7 +31,9 @@ enum {
     WGL_E_OVERLAP = 8,   /* an output overlaps an input */
     WGL_E_IO = 9,        /* an input or output of the model is not allowed */
     WGL_E_ID = 10,       /* while running: a token is outside of its table */
-    WGL_E_START = 11     /* run before open and start */
+    WGL_E_START = 11,    /* run before open and start */
+    WGL_E_RANGE = 12,    /* a sum could leave 22 bits, so machines could disagree */
+    WGL_E_LEARN = 13     /* the learn records, the learn memory or the order of calls is wrong */
 };
 
 typedef struct {
@@ -34,7 +41,9 @@ typedef struct {
     uint8_t *memory;
     uint32_t size, arena_size, state_size, weights_start;
     uint16_t n_tensors, n_ops, next;
-    uint8_t n_inputs, n_outputs, error;
+    uint8_t n_inputs, n_outputs, error, n_learn;
+    bool ran;       /* a run has finished and nothing was learned from it yet */
+    uint8_t *learn; /* the learn memory while learning is attached, else NULL */
 } wgl_model_t;
 
 extern const uint32_t wgl_model_bytes; /* sizeof(wgl_model_t), for callers that are not written in C */
@@ -55,5 +64,14 @@ uint8_t wgl_run(wgl_model_t *m);
 /* One operation. true: there are more. false: that was the last one, or it failed (see wgl_error). */
 bool wgl_step(wgl_model_t *m);
 uint8_t wgl_error(const wgl_model_t *m);
+
+/* Bytes of learn memory that the caller has to provide. 0: there is nothing to learn. */
+uint32_t wgl_learn_memory(const wgl_model_t *m);
+/* Copies the weights of the file into mem; from now on the model uses them. 0, or a WGL_E_ reason. */
+uint8_t wgl_learn_start(wgl_model_t *m, uint8_t *mem);
+/* mem holds a block saved before: all of it is checked, then used. On a refusal learning stays off. */
+uint8_t wgl_learn_resume(wgl_model_t *m, uint8_t *mem);
+/* One learning step towards class `target`, after a successful wgl_run. 0, or a WGL_E_ reason. */
+uint8_t wgl_learn(wgl_model_t *m, uint8_t target);
 
 #endif

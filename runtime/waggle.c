@@ -40,8 +40,9 @@ static uint8_t wgl_read_header(wgl_model_t *m, const uint8_t *file, uint32_t siz
     m->weights_start = wgl_rd32(file + 16);
     m->n_inputs = file[28];
     m->n_outputs = file[29];
-    start = (uint32_t)(wgl_operation_at(m, m->n_ops) - file);
-    if (wgl_rd16(file + 30) != 0 || m->weights_start != start)
+    m->n_learn = file[30];
+    start = (uint32_t)(wgl_operation_at(m, m->n_ops) - file) + WGL_RECORD_BYTES * m->n_learn;
+    if (file[31] != 0 || m->weights_start != start)
         return WGL_E_HEADER;
     if (start > size || wgl_rd32(file + 20) != size - start)
         return WGL_E_SIZE;
@@ -74,6 +75,7 @@ void wgl_start(wgl_model_t *m, uint8_t *memory)
 {
     m->memory = memory;
     m->next = 0;
+    m->ran = false;
     if (memory != NULL && m->file != NULL)
         memset(memory, 0, wgl_memory(m));
 }
@@ -125,8 +127,10 @@ bool wgl_step(wgl_model_t *m)
         m->error = WGL_E_START;
         return false;
     }
-    if (m->next == 0)
+    if (m->next == 0) {
         m->error = WGL_OK;
+        m->ran = false;
+    }
     if (m->next >= m->n_ops)
         return false;
     reason = wgl_run_operation(m, m->next);
@@ -135,6 +139,7 @@ bool wgl_step(wgl_model_t *m)
         return true;
     m->error = reason;
     m->next = 0;
+    m->ran = reason == WGL_OK;
     return false;
 }
 

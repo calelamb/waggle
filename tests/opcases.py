@@ -58,9 +58,9 @@ def _linear_cases() -> list[Case]:
                (I8, (2,)), [8, -8], **one),
         single("linear without bias, two rows", Op.LINEAR, [x(I8, [[1, 2], [3, 4]]), w(I8, [[2, 2]])],
                (I8, (2, 1)), [[3], [7]], **one),
-        # 300 * 127 * 127 = 4,838,700 is past the 22 bits the exporter allows: cut to 4,194,303 first (not 74)
-        single("linear sum past the limit", Op.LINEAR, [x(I8, [127] * 300), w(I8, [[127] * 300])], (I8, (1,)),
-               [64], mult=1, shift=16),
+        # 258 * 127 * 128 = 4,194,048 is just inside the bound; the sum of 127 * 127 * 258 is 4,161,282
+        single("linear sum near the limit", Op.LINEAR, [x(I8, [127] * 258), w(I8, [[127] * 258])], (I8, (1,)),
+               [63], mult=1, shift=16),
         single("linear large bias", Op.LINEAR, [x(I8, [1]), w(I8, [[1]]), w(I24, [-4000000])], (I8, (1,)),
                [-122], mult=1, shift=15),
         # 1*7 - 7*2 + 3*3 = 2 and -1*1 + 0 + 2*3 = 5; three weights need two bytes

@@ -1,13 +1,18 @@
-"""Every check a program has to pass before anything runs. runtime/check.c does the same in C."""
+"""Every check a program has to pass before anything runs. runtime/check.c, range.c and learn_check.c do the
+same in C."""
 
 from __future__ import annotations
 
 from enum import IntEnum
 
-from .graph import CAUSAL, PER_BYTE, RELU, WIDE, DType, Kind, Op, Operation, Program, Tensor
+import numpy as np
+
+from .graph import CAUSAL, PER_BYTE, RELU, WIDE, DType, Kind, Op, Operation, Program, Tensor, unpack
 
 MAX_BYTES = 0xFFFFFF    # the eZ80 addresses 24 bits; also keeps every sum of offsets inside 32 bits
 MAX_TERMS = 65535       # numbers in one sum, so that the sum fits 32 bits whatever the weights say
+SUM_LIMIT = (1 << 22) - 1
+ACTIVATION = 128        # the largest size of an I8 activation: a caller may write -128
 REQUANT_OPS = frozenset({Op.LINEAR, Op.EMBED_SUM, Op.ADD, Op.MUL, Op.CONV2D, Op.DWCONV2D, Op.AVGPOOL2D,
                          Op.MATMUL, Op.WSUM, Op.REQUANT})
 IN_PLACE_OPS = frozenset({Op.LUT, Op.REQUANT, Op.ADD, Op.MUL, Op.COPY})
@@ -32,6 +37,10 @@ class Reason(IntEnum):
     SHAPE = 7
     OVERLAP = 8
     IO = 9
+    ID = 10       # these two are reasons of running and learning, not of the file
+    START = 11
+    RANGE = 12
+    LEARN = 13
 
 
 class FormatError(ValueError):
@@ -190,6 +199,38 @@ def _overlaps(op: Operation, position: int, a: Tensor, y: Tensor) -> bool:
     return not (op.code in IN_PLACE_OPS and is_data and a.offset == y.offset and narrower)
 
 
+def row_bounds(weights: np.ndarray, bias: np.ndarray | None = None) -> np.ndarray:
+    """For each output of a LINEAR or convolution the largest size its sum can reach, whatever the input:
+    |bias| + 128 * the sizes of the weights of the row. Rows are behind the first index."""
+    rows = np.abs(weights.reshape(weights.shape[0], -1).astype(np.int64)).sum(axis=1) * ACTIVATION
+    return rows if bias is None else rows + np.abs(bias.astype(np.int64))
+
+
+def weight_values(program: Program, index: int) -> np.ndarray:
+    t = program.tensors[index]
+    return unpack(program.weights[t.offset:t.offset + t.nbytes], t.dtype, t.shape)
+
+
+def sum_bound(program: Program, op: Operation) -> int | None:
+    """The largest sum this operation can form (DESIGN.md, section 10); 0 for one that can't come near
+    the limit, None if nothing in the file proves a bound. The shapes are already checked."""
+    x = [program.tensors[i] for i in op.inputs]
+    if op.code in (Op.LINEAR, Op.CONV2D, Op.DWCONV2D):
+        if any(t.kind != Kind.WEIGHTS for t in x[1:]):
+            return None
+        values = [weight_values(program, i) for i in op.inputs[1:]]
+        return int(row_bounds(*values).max())
+    if op.code == Op.EMBED_SUM:
+        if x[1].kind != Kind.WEIGHTS:
+            return None
+        return x[0].shape[0] * int(np.abs(weight_values(program, op.inputs[1])).max())
+    if op.code == Op.AVGPOOL2D:
+        return op.params[0] ** 2 * ACTIVATION
+    if op.code in (Op.MATMUL, Op.WSUM):
+        return x[0].shape[1] * ACTIVATION * ACTIVATION
+    return 0
+
+
 def _check_operation(program: Program, op: Operation) -> None:
     count = len(program.tensors)
     _need(op.code in INPUT_COUNTS, Reason.OPERATION, f"unknown operation {op.code}")
@@ -206,6 +247,9 @@ def _check_operation(program: Program, op: Operation) -> None:
     _need(SHAPES[op.code](op, x, y), Reason.SHAPE, f"{name}: dtypes or shapes don't fit")
     _need(not any(_overlaps(op, k, a, y) for k, a in enumerate(x)), Reason.OVERLAP,
           f"{name}: the output overlaps an input")
+    worst = sum_bound(program, op)
+    _need(worst is not None, Reason.RANGE, f"{name}: the weights have to lie in the file to prove the sums")
+    _need(worst <= SUM_LIMIT, Reason.RANGE, f"{name}: a sum could reach {worst:,}, the limit is {SUM_LIMIT:,}")
 
 
 def _check_tensor(program: Program, index: int, t: Tensor) -> None:
@@ -223,6 +267,7 @@ def validate(program: Program) -> Program:
     _need(len(p.tensors) <= 0xFFFF and len(p.ops) <= 0xFFFF and len(p.inputs) <= 255 and len(p.outputs) <= 255,
           Reason.HEADER, "too many tensors, operations, inputs or outputs")
     size = 32 + 2 * (len(p.inputs) + len(p.outputs)) + 20 * len(p.tensors) + 24 * len(p.ops) + len(p.weights)
+    size += 12 * len(p.learn)
     _need(size <= MAX_BYTES, Reason.SIZE, "the file would be larger than 16 MB")
     _need(0 <= p.arena_size <= MAX_BYTES and 0 <= p.state_size <= MAX_BYTES, Reason.HEADER,
           "arena or state larger than 16 MB")
@@ -236,4 +281,7 @@ def validate(program: Program) -> Program:
               "an output has to be a tensor in the arena or the state")
     for op in p.ops:
         _check_operation(p, op)
+    from .learn_checks import check_learn
+
+    check_learn(p)
     return p

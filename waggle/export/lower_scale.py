@@ -1,11 +1,13 @@
-"""The numbers of section 4: mult and shift, and the proof that no sum leaves 24 bits."""
+"""The numbers of section 4: mult and shift; and the messages of the proof that no sum leaves 22 bits
+(section 10, whose bounds are in checks.py)."""
 from __future__ import annotations
 
 from collections.abc import Sequence
 
 import numpy as np
 
-SUM_LIMIT = (1 << 22) - 1
+from .checks import SUM_LIMIT
+
 MAX_SHIFT = 30
 
 
@@ -26,14 +28,6 @@ def multipliers(ratios: Sequence[float], where: str) -> tuple[int, list[int]]:
             return shift, mults
     raise ExportError(f"{where}: the factor {largest:.3g} from sum to result does not fit into mult and shift; "
                       "the scales of this layer are far apart, calibrate with real data")
-
-
-def worst_sum(weights: np.ndarray, bias: np.ndarray | None, bound: int) -> int:
-    """The largest size a sum can reach: rows are behind the first index, every input is at most `bound`."""
-    rows = np.abs(weights.reshape(weights.shape[0], -1)).sum(axis=1) * bound
-    if bias is not None:
-        rows = rows + np.abs(bias)
-    return int(rows.max(initial=0))
 
 
 def too_large(where: str, worst: int, advice: str) -> ExportError:

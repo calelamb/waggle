@@ -291,7 +291,7 @@ static uint8_t wgl_check_operation(const wgl_model_t *m, uint32_t i)
     for (k = 0; k < op.n; k++)
         if (wgl_overlaps(&op, k, &x[k], &y))
             return WGL_E_OVERLAP;
-    return WGL_OK;
+    return wgl_range_ok(m, &op, x) ? WGL_OK : WGL_E_RANGE;
 }
 
 /* Every tensor lies inside its block. */
@@ -342,5 +342,5 @@ uint8_t wgl_check(const wgl_model_t *m)
         reason = wgl_check_io(m);
     for (i = 0; reason == WGL_OK && i < m->n_ops; i++)
         reason = wgl_check_operation(m, i);
-    return reason;
+    return reason == WGL_OK ? wgl_check_learn(m) : reason;
 }
